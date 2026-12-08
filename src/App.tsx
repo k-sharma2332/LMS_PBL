@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { getSupabaseClient } from './lib/supabase'
 import {
@@ -11,8 +11,8 @@ import { AuthProvider, useAuth } from './auth/AuthContext'
 import {
   Activity, ArrowDown, ArrowLeft, ArrowRight, Award, BarChart3, BookOpen, Bookmark, CalendarCheck, Check, Crown, Download,
   CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Clock3, Code2, Compass, FileText, Flame,
-  Home, Lightbulb, ListChecks, LockKeyhole, LogOut, Menu, MessageCircle, Play,
-  Plus, Search, ShieldCheck, Sparkles, Star, Target, Trophy, Users, X, Zap,
+  Home, Lightbulb, ListChecks, LockKeyhole, LogOut, Menu, MessageCircle, Play, RotateCcw,
+  Plus, Search, Send, ShieldCheck, Sparkles, Star, Target, Trophy, Users, X, Zap,
 } from 'lucide-react'
 import './App.css'
 
@@ -39,6 +39,7 @@ const navItems = [
   { label: 'Explore Skills', to: '/courses', icon: Compass },
   { label: 'Leaderboard', to: '/leaderboard', icon: Trophy },
   { label: 'Course Suggestions', to: '/recommendations', icon: Sparkles },
+  { label: 'AI Tutor', to: '/coach', icon: MessageCircle },
   { label: 'Daily Quests', to: '/quests', icon: CalendarCheck },
   { label: 'Achievements', to: '/achievements', icon: Award },
   { label: 'Progress & Analytics', to: '/analytics', icon: BarChart3 },
@@ -151,7 +152,7 @@ function App() {
         <Route path="/lesson/:lessonId" element={<LessonPage />} />
         <Route path="/quiz/:quizId" element={<QuizPage />} />
         <Route path="/recommendations" element={<CourseRecommendationsPage />} />
-        <Route path="/coach" element={<Navigate to="/recommendations" replace />} />
+        <Route path="/coach" element={<TutorPage />} />
         <Route path="/analytics" element={<Suspense fallback={<div className="page-loading">Loading analytics…</div>}><AnalyticsPage /></Suspense>} />
         <Route path="/assignments" element={<AssignmentsPage />} />
         <Route path="/leaderboard" element={<LeaderboardPage />} />
@@ -194,28 +195,36 @@ function EntryPage() {
     <div className="entry-page-glow" aria-hidden="true" />
     <header className="entry-page-header"><Brand /><InstallAppButton /></header>
     <section className="entry-page-content" aria-labelledby="entry-page-title">
-      <span className="eyebrow"><Sparkles size={14} /> WELCOME TO SKILLQUEST</span>
-      <h1 id="entry-page-title">How would you like to continue?</h1>
-      <p className="entry-page-intro">Choose your account type to log in or get started.</p>
+      <div className="entry-hero-copy">
+        <span className="eyebrow"><Sparkles size={14} /> YOUR NEXT LEVEL STARTS HERE</span>
+        <h1 id="entry-page-title">Big goals start with <span>little wins.</span></h1>
+        <p className="entry-page-intro">Learn at your pace, celebrate every step, and build skills that stay with you. Choose your space to get started.</p>
+        <div className="entry-benefits"><span><Zap size={14} /> Learn</span><i /><span><Target size={14} /> Grow</span><i /><span><Trophy size={14} /> Shine</span></div>
+      </div>
+      <div className="entry-hero-art" aria-hidden="true">
+        <span className="entry-art-spark spark-left">✦</span><span className="entry-art-spark spark-right">✧</span>
+        <div className="entry-art-orbit"><div className="entry-art-center"><Zap size={36} fill="currentColor" /></div><span className="entry-art-node node-book"><BookOpen size={19} /></span><span className="entry-art-node node-star"><Star size={18} fill="currentColor" /></span><span className="entry-art-node node-target"><Target size={19} /></span></div>
+        <div className="entry-art-caption"><span><Sparkles size={15} /></span><div><b>Your learning adventure</b><small>One fun step at a time</small></div></div>
+      </div>
       <div className="entry-page-cards">
-        <article className="entry-page-card">
+        <article className="entry-page-card student-entry-card">
           <span className="entry-page-icon student-icon"><BookOpen size={23} /></span>
           <span className="eyebrow">FOR LEARNERS</span>
-          <h2>Student</h2>
-          <p>Create a student account to explore courses, take quizzes, and track your learning progress.</p>
+          <h2>Ready to level up?</h2>
+          <p>Explore bite-size courses, take on learning quests, and watch your skills grow.</p>
           <div className="entry-page-actions">
-            <Link className="button button-primary" to="/register">Create student account <ArrowRight size={15} /></Link>
-            <Link className="button button-outline" to="/login">Student log in</Link>
+            <Link className="button button-primary" to="/register">Start learning <ArrowRight size={15} /></Link>
+            <Link className="entry-login" to="/login">Already learning? Log in</Link>
           </div>
         </article>
-        <article className="entry-page-card">
+        <article className="entry-page-card teacher-entry-card">
           <span className="entry-page-icon admin-icon"><ShieldCheck size={23} /></span>
           <span className="eyebrow">FOR TEACHERS</span>
-          <h2>Teacher</h2>
+          <h2>Ready to inspire?</h2>
           <p>Manage courses, lessons, quizzes, and student activity in your own workspace.</p>
           <div className="entry-page-actions">
-            <Link className="button button-primary" to="/admin/login">Teacher log in <ArrowRight size={15} /></Link>
-            <Link className="entry-login" to="/admin/register">Create account and request teacher access</Link>
+            <Link className="button button-outline" to="/admin/login">Teacher workspace <ArrowRight size={15} /></Link>
+            <Link className="entry-login" to="/admin/register">Request teacher access</Link>
             <small className="entry-admin-note">Teacher access starts after approval by an existing teacher.</small>
           </div>
         </article>
@@ -448,7 +457,7 @@ function DashboardPage() {
   const featured = dashboard.continueCourse ? courseFromRecord(dashboard.continueCourse) : null
   const goalDone = dashboard.dailyLessonsCompleted >= 1
   return <div className="page-stack">
-    <div className="welcome-banner"><div><span className="eyebrow">{today.toUpperCase()}</span><h1>Welcome, {displayName} <span>☀️</span></h1><p>Every small step adds up. Ready to make today count?</p></div><div className="welcome-illustration"><div className="welcome-sun">☀</div><div className="welcome-hill hill-back" /><div className="welcome-hill hill-front" /><span className="welcome-plant">🌱</span></div></div>
+    <div className="welcome-banner"><div><span className="eyebrow">{today.toUpperCase()}</span><h1>Welcome, {displayName} <span>☀️</span></h1><p>Every small step adds up. Ready to make today count?</p><Link className="button button-primary button-small welcome-tutor-link" to="/coach"><Sparkles size={14} /> Ask your AI tutor</Link></div><div className="welcome-illustration"><div className="welcome-sun">☀</div><div className="welcome-hill hill-back" /><div className="welcome-hill hill-front" /><span className="welcome-plant">🌱</span></div></div>
     <div className="metric-grid"><MetricCard icon={<Flame size={18} />} label="Current streak" value={`${dashboard.currentStreak} days`} detail="Based on your learning activity" color="orange" /><MetricCard icon={<Zap size={18} />} label="Total XP" value={dashboard.xp.toLocaleString()} detail="Earned from completed learning" color="violet" /><MetricCard icon={<Trophy size={18} />} label="Courses completed" value={String(dashboard.completedCourses)} detail="From your enrollments" color="yellow" /><MetricCard icon={<Target size={18} />} label="Overall progress" value={`${dashboard.completionPercentage}%`} detail={`${dashboard.completedLessons} of ${dashboard.totalLessons} lessons`} color="mint" /></div>
     <div className="dashboard-grid">
       <section className="panel continue-panel"><div className="panel-head"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Continue learning</h2></div><Link className="text-link" to="/my-courses">My courses <ArrowRight size={15} /></Link></div>{featured && dashboard.continueLesson ? <CourseContinue course={featured} progress={dashboard.continueCourseProgress} lessonTitle={dashboard.continueLesson.title} lessonId={dashboard.continueLesson.id} /> : <div className="empty-state"><BookOpen size={23} /><h3>Your first course is waiting</h3><p>Enroll in a course to start building your learning path.</p><Link to="/courses" className="text-link">Explore courses <ArrowRight size={14} /></Link></div>}</section>
@@ -1203,6 +1212,111 @@ function QuizPage() {
       {result && <div className={`quiz-result ${result.passed ? 'success' : 'try-again'}`}><b>{result.passed ? 'Quiz passed!' : 'Keep practicing'}</b><span>{result.correct_count} of {quiz.quiz_questions.length} correct · {result.percentage}%</span></div>}
       <div className="quiz-actions"><button className="button button-outline" onClick={() => navigate(-1)}><ArrowLeft size={14} /> Back</button>{result ? <button className="button button-primary" onClick={() => { setResult(null); setAnswers({}); setError('') }}>Try again <ArrowRight size={14} /></button> : <button className="button button-primary" disabled={!complete || submitting} onClick={() => void submitAnswers()}>{submitting ? 'Submitting…' : 'Submit answers'} <ArrowRight size={14} /></button>}</div>
     </main><aside className="panel quiz-summary"><span className="eyebrow">YOUR QUIZ</span><h3>{quiz.title}</h3><div className="quiz-summary-stat"><span>Questions</span><b>{quiz.quiz_questions.length}</b></div><div className="quiz-summary-stat"><span>Passing score</span><b>{quiz.passing_percentage}%</b></div><div className="quiz-summary-stat"><span>Attempt limit</span><b>{quiz.attempt_limit ?? 'No limit'}</b></div><div className="quiz-tip"><Sparkles size={16} /><span>Results are calculated and saved by the learning service.</span></div></aside></div>
+  </div>
+}
+
+type TutorMessage = {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+function TutorPage() {
+  const [messages, setMessages] = useState<TutorMessage[]>([{
+    role: 'assistant',
+    content: 'Hi! I’m your SkillQuest AI tutor. Ask me to explain a concept, work through a tricky step, or help you decide what to study next.',
+  }])
+  const [draft, setDraft] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const messagesEnd = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    messagesEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [messages, pending])
+
+  async function askTutor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const question = draft.trim()
+    if (!question || pending) return
+
+    const conversation: TutorMessage[] = [...messages, { role: 'user', content: question }]
+    setMessages(conversation)
+    setDraft('')
+    setError('')
+    setPending(true)
+    try {
+      const { data, error: invokeError } = await getSupabaseClient().functions.invoke<{
+        reply?: string
+        error?: string
+      }>('learning-coach', { body: { messages: conversation.slice(-12) } })
+      if (invokeError) throw invokeError
+      if (data?.error) throw new Error(data.error)
+      if (typeof data?.reply !== 'string' || !data.reply.trim()) {
+        throw new Error('The AI tutor returned an empty response. Please try again.')
+      }
+      const reply = data.reply.trim()
+      setMessages((current) => [...current, { role: 'assistant', content: reply }])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The AI tutor could not answer. Please try again.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  function resetConversation() {
+    setMessages([{
+      role: 'assistant',
+      content: 'Hi! I’m your SkillQuest AI tutor. Ask me to explain a concept, work through a tricky step, or help you decide what to study next.',
+    }])
+    setDraft('')
+    setError('')
+  }
+
+  const suggestions = [
+    { title: 'Explain a concept', detail: 'Start simple, then build up', prompt: 'Explain a concept I am learning in a simple way, with an example.' },
+    { title: 'Help me get unstuck', detail: 'Break a tricky idea into steps', prompt: 'Help me understand a difficult topic step by step. Ask what I am working on first.' },
+    { title: 'Plan a study session', detail: 'Make the next 20 minutes count', prompt: 'Help me plan a focused 20-minute study session for today.' },
+  ]
+
+  return <div className="page-stack">
+    <PageTitle kicker="YOUR AI LEARNING COMPANION" title="AI tutor" subtitle="Ask questions in your own words and get patient, conversational explanations." />
+    <div className="coach-layout">
+      <section className="panel coach-chat" aria-label="AI tutor conversation">
+        <div className="chat-header">
+          <span className="coach-avatar"><Sparkles size={18} /></span>
+          <div><b>SkillQuest AI tutor</b><small><i /> Ready to help you learn</small></div>
+          <button className="chat-reset" type="button" onClick={resetConversation} disabled={pending} aria-label="Start a new conversation" title="Start a new conversation"><RotateCcw size={15} /></button>
+        </div>
+        <div className="chat-messages" aria-live="polite">
+          {messages.map((message, index) => <div className={`chat-message ${message.role === 'user' ? 'mine' : ''}`} key={`${index}-${message.role}`}>
+            <span className="chat-message-avatar">{message.role === 'user' ? 'You' : <Sparkles size={14} />}</span>
+            <p>{message.content}</p>
+          </div>)}
+          {pending && <div className="chat-message"><span className="chat-message-avatar"><Sparkles size={14} /></span><p className="chat-thinking">Thinking through your question…</p></div>}
+          <div ref={messagesEnd} />
+        </div>
+        {error && <div className="coach-error" role="alert">{error}</div>}
+        <form className="chat-composer" onSubmit={(event) => void askTutor(event)}>
+          <input aria-label="Message the AI tutor" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask a question about what you’re learning…" maxLength={1200} disabled={pending} />
+          <button type="submit" aria-label="Send message" disabled={pending || !draft.trim()}><Send size={15} /></button>
+        </form>
+        <p className="coach-disclaimer">AI can make mistakes. Use it to understand ideas, and check important details against your course materials.</p>
+      </section>
+      <aside className="coach-aside">
+        <section className="panel coach-suggestions">
+          <span className="eyebrow">QUICK START</span>
+          <h3>What would you like help with?</h3>
+          {suggestions.map((suggestion) => <button className="suggestion-card" type="button" key={suggestion.title} onClick={() => setDraft(suggestion.prompt)}>
+            <span><Lightbulb size={15} /></span><span><b>{suggestion.title}</b><small>{suggestion.detail}</small></span><ChevronRight size={15} />
+          </button>)}
+        </section>
+        <section className="panel coach-context">
+          <span className="eyebrow">LEARN WITH CONFIDENCE</span>
+          <div><span className="context-course-icon"><BookOpen size={18} /></span><span><b>Understand, don’t just memorize</b><small>Ask follow-up questions until it clicks.</small></span></div>
+          <div><span className="context-course-icon"><Target size={18} /></span><span><b>Keep your goals in reach</b><small>Turn big topics into manageable steps.</small></span></div>
+        </section>
+      </aside>
+    </div>
   </div>
 }
 

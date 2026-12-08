@@ -72,6 +72,7 @@ Only an already trusted Supabase project owner should run this bootstrap SQL. Re
 - Daily quests verify UTC-dated lesson, quiz, and revision activity in database functions before issuing a unique reward; direct student XP writes are revoked.
 - Achievement badges are awarded once from verified lesson completion, quiz-attempt, and learning-activity events. Their rules are First Steps (one completed lesson), Quiz Master (pass five distinct quizzes), Consistent Learner (activity on seven consecutive UTC dates), Level Explorer (five completed levels in one enrolled course), and Skill Builder (complete every published lesson in one enrolled course).
 - Course suggestions use an on-device content-based matching algorithm to compare course titles, descriptions, categories, and difficulty with a learner's enrolled courses and quiz topics. Recommendations need no external AI API, provider key, or Edge Function; Supabase is used to load the learner's course and quiz history.
+- The student AI tutor calls the authenticated `learning-coach` Supabase Edge Function. To enable it, deploy that function and configure `OPENAI_API_KEY` in Supabase **Edge Function Secrets**; the provider key is never included in the frontend. The tutor reports a configuration error if the function or provider secret is unavailable.
 - Student analytics use recorded activity, lesson progress, streak/XP records, and submitted quiz attempts.
 - The administrator overview reads actual account/course/enrollment activity. Admins can create and edit courses, add lessons and published multiple-choice quizzes with 1–20 questions, publish/unpublish courses, approve or reject administrator-access requests, create course assignments, and grade learner submissions with feedback. A course must have a published lesson before it can be published. Published courses appear in the student catalog and dashboard, where learners can enroll, take lesson quizzes, complete assignments, and leave course reviews.
 - Students can view and update ungraded assignment submissions in **My assignments**, then view the grade and feedback when an administrator grades them. Enrolled students can leave one editable rating/review per course; admins can view recent course feedback.
@@ -101,6 +102,7 @@ The course recommender runs locally in the browser. It uses TF-IDF text weightin
 | Lesson | `/lesson/:lessonId` |
 | Quiz | `/quiz/:quizId` |
 | Course Suggestions | `/recommendations` |
+| AI Tutor | `/coach` |
 | Progress & analytics | `/analytics` |
 | Student assignments | `/assignments` |
 | Teacher dashboard | `/admin` |
