@@ -2,16 +2,17 @@ import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } f
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { getSupabaseClient } from './lib/supabase'
 import {
-  completeLesson, createAssignment, createCourse, createCourseQuiz, createLesson, enrollInCourse, gradeAssignment, hasLessonBookmark, loadAdminOverview, loadQuiz, loadCourseBookmarks,
-  loadCourseBySlug, loadCourseReviewSummary, loadEnrolledCourseProgress, loadLessonNote, loadPublishedCourses, loadStudentAssignments, loadStudentDashboard, reviewAdminAccessRequest, saveCourseReview, saveLessonNote,
-  setCourseBookmark, setLessonBookmark, startLesson, submitAssignment, submitQuiz, updateCourse, updateCoursePublication, type AdminOverview, type CourseRecord, type LessonDetails, type QuizDetails, type StudentAssignment, type StudentDashboardData,
+  claimDailyQuest, completeLesson, createAssignment, createCourse, createCourseQuiz, createLesson, enrollInCourse, gradeAssignment, hasLessonBookmark, loadAdminOverview, loadDailyQuests, loadLeaderboardOptIn, loadQuiz, loadCourseBookmarks,
+  loadCourseBySlug, loadCourseReviewSummary, loadEnrolledCourseProgress, loadLessonNote, loadPublishedCourses, loadStudentAchievements, loadStudentAssignments, loadStudentCourses, loadStudentDashboard, loadStudentLeaderboard, loadStudentLearningInsights, reviewAdminAccessRequest, saveCourseReview, saveLessonNote,
+  setCourseBookmark, setLeaderboardOptIn, setLessonBookmark, startLesson, submitAssignment, submitQuiz, updateCourse, updateCoursePublication, type Achievement, type AdminOverview, type CourseRecord, type DailyQuest, type LeaderboardEntry, type LessonDetails, type QuizDetails, type StudentAssignment, type StudentDashboardData, type StudentLearningInsights,
 } from './lib/learning'
+import { isAppleMobileDevice, type BeforeInstallPromptEvent } from './lib/pwaInstall'
 import { AuthProvider, useAuth } from './auth/AuthContext'
 import {
-  Activity, ArrowDown, ArrowLeft, ArrowRight, BarChart3, BookOpen, Bookmark, Bot, Check,
+  Activity, ArrowDown, ArrowLeft, ArrowRight, Award, BarChart3, BookOpen, Bookmark, CalendarCheck, Check, Crown, Download,
   CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Clock3, Code2, Compass, FileText, Flame,
   Home, Lightbulb, ListChecks, LockKeyhole, LogOut, Menu, MessageCircle, Play,
-  Plus, Search, Send, Settings, ShieldCheck, Sparkles, Star, Target, Trophy, Users, X, Zap,
+  Plus, Search, ShieldCheck, Sparkles, Star, Target, Trophy, Users, X, Zap,
 } from 'lucide-react'
 import './App.css'
 
@@ -34,15 +35,102 @@ type Course = {
 
 const navItems = [
   { label: 'Dashboard', to: '/app', icon: Home },
-  { label: 'My Courses', to: '/courses', icon: BookOpen },
+  { label: 'My Courses', to: '/my-courses', icon: BookOpen },
   { label: 'Explore Skills', to: '/courses', icon: Compass },
-  { label: 'AI Learning Coach', to: '/coach', icon: Bot },
+  { label: 'Leaderboard', to: '/leaderboard', icon: Trophy },
+  { label: 'Course Suggestions', to: '/recommendations', icon: Sparkles },
+  { label: 'Daily Quests', to: '/quests', icon: CalendarCheck },
+  { label: 'Achievements', to: '/achievements', icon: Award },
   { label: 'Progress & Analytics', to: '/analytics', icon: BarChart3 },
   { label: 'Assignments', to: '/assignments', icon: FileText },
 ]
 
 function Brand({ light = false }: { light?: boolean }) {
   return <Link className={`brand ${light ? 'brand-light' : ''}`} to="/"><span className="brand-mark"><Zap size={17} fill="currentColor" /></span><span>SkillQuest<span className="brand-ai"> AI</span></span></Link>
+}
+
+function InstallAppButton() {
+  const appleMobileDevice = isAppleMobileDevice()
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(() =>
+    typeof window === 'undefined' ? null : window.skillQuestInstallPrompt ?? null,
+  )
+  const [installed, setInstalled] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const standalone = typeof window.matchMedia === 'function'
+      && window.matchMedia('(display-mode: standalone)').matches
+    return standalone || (navigator as Navigator & { standalone?: boolean }).standalone === true
+  })
+  const [showInstructions, setShowInstructions] = useState(false)
+  const [installError, setInstallError] = useState('')
+
+  useEffect(() => {
+    const onInstallAvailable = (event: Event) => {
+      event.preventDefault()
+      const prompt = event as BeforeInstallPromptEvent
+      window.skillQuestInstallPrompt = prompt
+      setInstallPrompt(prompt)
+    }
+    const onInstalled = () => {
+      setInstalled(true)
+      window.skillQuestInstallPrompt = null
+      setInstallPrompt(null)
+    }
+
+    window.addEventListener('beforeinstallprompt', onInstallAvailable)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onInstallAvailable)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [])
+
+  async function installApp() {
+    if (!installPrompt) {
+      setShowInstructions(true)
+      return
+    }
+    const prompt = installPrompt
+    window.skillQuestInstallPrompt = null
+    setInstallPrompt(null)
+    setInstallError('')
+    try {
+      await prompt.prompt()
+      const choice = await prompt.userChoice
+      if (choice.outcome === 'accepted') setInstalled(true)
+      else setShowInstructions(true)
+    } catch (error) {
+      setInstallError(error instanceof Error ? error.message : 'The browser could not start installation.')
+      setShowInstructions(true)
+    }
+  }
+
+  if (installed) return null
+
+  return <>
+    <button className="button button-outline install-app-button" type="button" aria-label="Install SkillQuest app" onClick={() => { void installApp() }}>
+      <Download size={15} /> <span>Install app</span>
+    </button>
+    {showInstructions && <div className="modal-scrim" role="presentation" onClick={() => setShowInstructions(false)}>
+      <section className="install-help-modal" role="dialog" aria-modal="true" aria-labelledby="install-help-title" onClick={(event) => event.stopPropagation()}>
+        <button className="icon-button modal-close" type="button" onClick={() => setShowInstructions(false)} aria-label="Close install instructions"><X size={18} /></button>
+        <span className="entry-page-icon student-icon"><Download size={22} /></span>
+        <h2 id="install-help-title">Install SkillQuest</h2>
+        {installError && <p className="install-error" role="alert">The browser install prompt could not be opened: {installError}</p>}
+        {appleMobileDevice ? (
+          <p>On iPhone or iPad, use the Safari Share menu to add SkillQuest to your Home Screen. SkillQuest does not download an installer file.</p>
+        ) : (
+          <p>Chrome or Edge has not offered the install prompt for this page yet. SkillQuest installs through the browser; it does not download an installer file.</p>
+        )}
+        <ul>
+          <li><b>Chrome or Edge:</b> choose the install icon in the address bar, or open the browser menu and select <b>Install app</b>.</li>
+          <li><b>iPhone or iPad:</b> tap <b>Share</b> in Safari, then choose <b>Add to Home Screen</b>.</li>
+          <li><b>Other browsers:</b> open the browser menu and choose <b>Install</b> or <b>Add to Home Screen</b>.</li>
+        </ul>
+        <p className="install-requirement">Use an HTTPS site or localhost. In Chrome, interact with the page for at least 30 seconds, then refresh and check the address-bar install icon or browser menu. Sign-in and learning data still require an internet connection.</p>
+        <button className="button button-primary install-help-done" type="button" onClick={() => setShowInstructions(false)}>Got it</button>
+      </section>
+    </div>}
+  </>
 }
 
 function App() {
@@ -54,16 +142,25 @@ function App() {
     <Route path="/admin/login" element={<AuthPage mode="admin" />} />
     <Route path="/admin/register" element={<AuthPage mode="admin-register" />} />
     <Route path="/admin/requested" element={<AdminRequestStatusPage />} />
-    <Route element={<RequireAuth><AppShell /></RequireAuth>}>
-      <Route path="/app" element={<DashboardPage />} />
-      <Route path="/courses" element={<CourseExplorer />} />
-      <Route path="/courses/:courseId/map" element={<CourseMap />} />
-      <Route path="/lesson/:lessonId" element={<LessonPage />} />
-      <Route path="/quiz/:quizId" element={<QuizPage />} />
-      <Route path="/coach" element={<CoachPage />} />
-      <Route path="/analytics" element={<Suspense fallback={<div className="page-loading">Loading analytics…</div>}><AnalyticsPage /></Suspense>} />
-      <Route path="/assignments" element={<AssignmentsPage />} />
-      <Route path="/admin" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
+    <Route element={<RequireAuth><Outlet /></RequireAuth>}>
+      <Route element={<RequireStudent><AppShell /></RequireStudent>}>
+        <Route path="/app" element={<DashboardPage />} />
+        <Route path="/my-courses" element={<MyCoursesPage />} />
+        <Route path="/courses" element={<CourseExplorer />} />
+        <Route path="/courses/:courseId/map" element={<CourseMap />} />
+        <Route path="/lesson/:lessonId" element={<LessonPage />} />
+        <Route path="/quiz/:quizId" element={<QuizPage />} />
+        <Route path="/recommendations" element={<CourseRecommendationsPage />} />
+        <Route path="/coach" element={<Navigate to="/recommendations" replace />} />
+        <Route path="/analytics" element={<Suspense fallback={<div className="page-loading">Loading analytics…</div>}><AnalyticsPage /></Suspense>} />
+        <Route path="/assignments" element={<AssignmentsPage />} />
+        <Route path="/leaderboard" element={<LeaderboardPage />} />
+        <Route path="/quests" element={<DailyQuestsPage />} />
+        <Route path="/achievements" element={<AchievementsPage />} />
+      </Route>
+      <Route element={<RequireAdmin><AppShell /></RequireAdmin>}>
+        <Route path="/admin" element={<AdminDashboard />} />
+      </Route>
     </Route>
     <Route path="*" element={<EntryPage />} />
   </Routes></AuthProvider></BrowserRouter>
@@ -85,10 +182,17 @@ function RequireAdmin({ children }: { children: ReactNode }) {
   return children
 }
 
+function RequireStudent({ children }: { children: ReactNode }) {
+  const { profile } = useAuth()
+  if (profile?.role === 'admin') return <Navigate to="/admin" replace />
+  if (profile?.role !== 'student') return <Navigate to="/login" replace />
+  return children
+}
+
 function EntryPage() {
   return <main className="entry-page">
     <div className="entry-page-glow" aria-hidden="true" />
-    <header className="entry-page-header"><Brand /></header>
+    <header className="entry-page-header"><Brand /><InstallAppButton /></header>
     <section className="entry-page-content" aria-labelledby="entry-page-title">
       <span className="eyebrow"><Sparkles size={14} /> WELCOME TO SKILLQUEST</span>
       <h1 id="entry-page-title">How would you like to continue?</h1>
@@ -106,13 +210,13 @@ function EntryPage() {
         </article>
         <article className="entry-page-card">
           <span className="entry-page-icon admin-icon"><ShieldCheck size={23} /></span>
-          <span className="eyebrow">FOR COURSE MANAGERS</span>
-          <h2>Administrator</h2>
-          <p>Log in to manage courses, lessons, quizzes, and student activity.</p>
+          <span className="eyebrow">FOR TEACHERS</span>
+          <h2>Teacher</h2>
+          <p>Manage courses, lessons, quizzes, and student activity in your own workspace.</p>
           <div className="entry-page-actions">
-            <Link className="button button-primary" to="/admin/login">Admin log in <ArrowRight size={15} /></Link>
-            <Link className="entry-login" to="/admin/register">Create account and request admin access</Link>
-            <small className="entry-admin-note">Admin access starts after approval by an existing admin.</small>
+            <Link className="button button-primary" to="/admin/login">Teacher log in <ArrowRight size={15} /></Link>
+            <Link className="entry-login" to="/admin/register">Create account and request teacher access</Link>
+            <small className="entry-admin-note">Teacher access starts after approval by an existing teacher.</small>
           </div>
         </article>
       </div>
@@ -126,26 +230,26 @@ function AdminRequestStatusPage() {
     <header className="entry-page-header"><Brand /></header>
     <section className="request-status-card">
       <span className="entry-page-icon admin-icon"><ShieldCheck size={23} /></span>
-      <span className="eyebrow">ADMIN ACCESS REQUESTED</span>
+      <span className="eyebrow">TEACHER ACCESS REQUESTED</span>
       <h1>Your request is awaiting approval</h1>
-      <p>Your account is created, but it does not have administrator access yet. An existing administrator must approve your request before you can sign in to the admin dashboard.</p>
-      <div className="entry-page-actions"><Link className="button button-primary" to="/admin/login">Go to admin log in</Link><Link className="entry-login" to="/">Back to role selection</Link></div>
+      <p>Your account is created, but teacher access is not active yet. An existing teacher must approve your request before you can sign in to the teacher workspace.</p>
+      <div className="entry-page-actions"><Link className="button button-primary" to="/admin/login">Go to teacher log in</Link><Link className="entry-login" to="/">Back to role selection</Link></div>
     </section>
   </main>
 }
 
 function LandingPage() {
   return <main className="landing">
-    <header className="landing-nav wrap"><Brand /><nav><a href="#features">Features</a><a href="#skills">Explore skills</a><a href="#how">How it works</a></nav><div className="landing-actions"><Link className="button button-quiet" to="/login">Log in</Link><Link className="button button-primary" to="/register">Get started <ArrowRight size={16} /></Link></div><button className="icon-button mobile-menu" aria-label="Open menu"><Menu size={21} /></button></header>
+    <header className="landing-nav wrap"><Brand /><nav><a href="#features">Features</a><a href="#skills">Explore skills</a><a href="#how">How it works</a></nav><div className="landing-actions"><InstallAppButton /><Link className="button button-quiet" to="/login">Log in</Link><Link className="button button-primary" to="/register">Get started <ArrowRight size={16} /></Link></div><button className="icon-button mobile-menu" aria-label="Open menu"><Menu size={21} /></button></header>
     <section className="hero-section wrap">
-      <div className="hero-copy"><span className="eyebrow"><Sparkles size={14} /> YOUR NEXT CHAPTER STARTS HERE</span><h1>Learn skills.<br /><span>Level up your future.</span></h1><p className="hero-intro">Big goals start with little wins. Build real-world skills one fun, focused level at a time — with a learning path that gets you.</p><section className="entry-options" aria-labelledby="entry-options-title"><h2 id="entry-options-title">Choose how you’ll use SkillQuest</h2><div className="entry-option-grid"><div className="entry-option student-entry"><span className="entry-option-icon"><BookOpen size={18} /></span><div><b>Student</b><small>Learn courses and track your progress</small></div><div className="entry-option-actions"><Link className="button button-primary button-small" to="/register">Create account</Link><Link className="entry-login" to="/login">Already have an account? Log in</Link></div></div><div className="entry-option admin-entry"><span className="entry-option-icon"><ShieldCheck size={18} /></span><div><b>Administrator</b><small>Manage courses, lessons, and quizzes</small></div><div className="entry-option-actions"><Link className="button button-outline button-small" to="/admin/login">Admin log in <ArrowRight size={14} /></Link><small className="admin-account-note">Admin accounts are set up by your system owner.</small></div></div></div></section><div className="hero-social"><div className="avatar-stack"><span>J</span><span>A</span><span>M</span><span>+</span></div><span><b>Small steps. Big skills.</b><br />Your own pace, your own path.</span></div></div>
+      <div className="hero-copy"><span className="eyebrow"><Sparkles size={14} /> YOUR NEXT CHAPTER STARTS HERE</span><h1>Learn skills.<br /><span>Level up your future.</span></h1><p className="hero-intro">Big goals start with little wins. Build real-world skills one fun, focused level at a time — with a learning path that gets you.</p><section className="entry-options" aria-labelledby="entry-options-title"><h2 id="entry-options-title">Choose how you’ll use SkillQuest</h2><div className="entry-option-grid"><div className="entry-option student-entry"><span className="entry-option-icon"><BookOpen size={18} /></span><div><b>Student</b><small>Learn courses and track your progress</small></div><div className="entry-option-actions"><Link className="button button-primary button-small" to="/register">Create account</Link><Link className="entry-login" to="/login">Already have an account? Log in</Link></div></div>      <div className="entry-option admin-entry"><span className="entry-option-icon"><ShieldCheck size={18} /></span><div><b>Teacher</b><small>Manage courses, lessons, and quizzes</small></div><div className="entry-option-actions"><Link className="button button-outline button-small" to="/admin/login">Teacher log in <ArrowRight size={14} /></Link><small className="admin-account-note">Teacher access is approved by an existing teacher.</small></div></div></div></section><div className="hero-social"><div className="avatar-stack"><span>J</span><span>A</span><span>M</span><span>+</span></div><span><b>Small steps. Big skills.</b><br />Your own pace, your own path.</span></div></div>
       <div className="hero-art"><div className="hero-glow" /><div className="float-card float-card-top"><span className="float-icon fire"><Flame size={17} fill="currentColor" /></span><span><b>7 day streak!</b><small>You're on a roll</small></span></div><div className="hero-path"><div className="path-curve" /><div className="hero-level level-one"><span>🌱</span><small>Level 1</small></div><div className="hero-level level-two"><span>💡</span><small>Level 2</small></div><div className="hero-level level-three"><span>🚀</span><small>Level 3</small></div><div className="hero-level level-four"><span>🏆</span><small>Your goal</small></div><div className="hero-planet">✦</div><div className="hero-star star-a">✦</div><div className="hero-star star-b">✧</div><div className="hero-star star-c">✦</div></div><div className="float-card float-card-bottom"><span className="float-icon purple"><Zap size={16} fill="currentColor" /></span><span><b>+120 XP</b><small>One lesson closer</small></span></div></div>
     </section>
     <section className="trust-strip"><div className="wrap trust-inner"><span>MADE FOR CURIOUS MINDS</span><div><Code2 size={17} /> Tech skills</div><div><MessageCircle size={17} /> People skills</div><div><Target size={17} /> Your goals</div><div><ShieldCheck size={17} /> Your pace</div></div></section>
-    <section className="section wrap" id="features"><div className="section-heading"><span className="eyebrow">LEARNING, WITH A LITTLE MORE JOY</span><h2>Progress you can <span>feel.</span></h2><p>Everything you need to stay curious, keep showing up, and see how far you've come.</p></div><div className="feature-grid"><FeatureCard icon={<ListChecks />} number="01" title="A path that makes sense" text="Clear, bite-sized lessons turn big topics into a series of doable next steps." color="purple" /><FeatureCard icon={<Trophy />} number="02" title="A little win, every day" text="Collect XP, earn badges, and celebrate progress as you move through each course." color="yellow" /><FeatureCard icon={<Bot />} number="03" title="A coach in your corner" text="Get thoughtful guidance and encouragement whenever you hit a tricky concept." color="mint" /></div></section>
+    <section className="section wrap" id="features"><div className="section-heading"><span className="eyebrow">LEARNING, WITH A LITTLE MORE JOY</span><h2>Progress you can <span>feel.</span></h2><p>Everything you need to stay curious, keep showing up, and see how far you've come.</p></div><div className="feature-grid"><FeatureCard icon={<ListChecks />} number="01" title="A path that makes sense" text="Clear, bite-sized lessons turn big topics into a series of doable next steps." color="purple" /><FeatureCard icon={<Trophy />} number="02" title="A little win, every day" text="Collect XP, earn badges, and celebrate progress as you move through each course." color="yellow" /><FeatureCard icon={<Sparkles />} number="03" title="A good next match" text="Find courses related to your interests and learning history." color="mint" /></div></section>
     <section className="section skill-section" id="skills"><div className="wrap"><div className="section-heading section-heading-row"><div><span className="eyebrow">FIND YOUR NEXT ADVENTURE</span><h2>Skills for <span>where you're going.</span></h2></div><Link className="text-link" to="/courses">Explore all courses <ArrowRight size={16} /></Link></div><LandingCoursePreview /></div></section>
     <section className="journey-section" id="how"><div className="wrap journey-inner"><div><span className="eyebrow">YOUR JOURNEY, YOUR WAY</span><h2>One small step.<br /><span>A whole new skillset.</span></h2><p>Pick a goal, follow your path, and watch your confidence grow. No pressure to be perfect. Just keep going.</p><Link className="button button-primary" to="/register">Take your first step <ArrowRight size={16} /></Link></div><div className="journey-steps"><JourneyStep n="1" title="Choose what excites you" text="Explore courses built around real skills and your real goals." /><JourneyStep n="2" title="Learn in little moments" text="A few focused minutes can move you further than you think." /><JourneyStep n="3" title="Celebrate every level" text="See your progress, earn your XP, and find out what's next." /></div></div></section>
-    <footer className="landing-footer wrap"><Brand /><span>Made for curious minds, one level at a time.</span><Link to="/admin/login">Admin sign in</Link></footer>
+    <footer className="landing-footer wrap"><Brand /><span>Made for curious minds, one level at a time.</span><Link to="/admin/login">Teacher sign in</Link></footer>
   </main>
 }
 
@@ -210,7 +314,7 @@ function AuthPage({ mode }: { mode: 'login' | 'register' | 'admin' | 'admin-regi
           setEmail(submittedEmail)
           setMessageType('success')
           setMessage(isAdminRegistration
-            ? 'Your account and admin request were created, but this Supabase project requires email confirmation before sign-in. Confirm the email sent to your inbox, or ask the project owner to turn off Authentication → Providers → Email → Confirm email. Admin sign-in also requires approval by an existing admin.'
+            ? 'Your account and teacher access request were created, but this Supabase project requires email confirmation before sign-in. Confirm the email sent to your inbox, or ask the project owner to turn off Authentication → Providers → Email → Confirm email. Teacher sign-in also requires approval by an existing teacher.'
             : 'Your account was created, but this Supabase project requires email confirmation before sign-in. Confirm the email sent to your inbox, or ask the project owner to turn off Authentication → Providers → Email → Confirm email.')
           return
         }
@@ -222,21 +326,26 @@ function AuthPage({ mode }: { mode: 'login' | 'register' | 'admin' | 'admin-regi
       if (error) throw error
       if (!data.user) throw new Error('Sign in did not return an account. Please try again.')
 
-      if (isAdmin) {
-        const { data: profile, error: profileError } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', data.user.id)
-          .maybeSingle()
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', data.user.id)
+        .maybeSingle()
 
-        if (profileError) {
-          await supabase.auth.signOut()
-          throw new Error(`Could not verify administrator access: ${profileError.message}`)
-        }
-        if (profile?.role !== 'admin') {
-          await supabase.auth.signOut()
-          throw new Error('This account is registered as a student, not an administrator. If this is the first admin account, the Supabase project owner must run the one-time admin setup SQL in README.md. Otherwise, an existing admin must approve your access request.')
-        }
+      if (profileError) {
+        await supabase.auth.signOut()
+        throw new Error(`Could not verify your account type: ${profileError.message}`)
+      }
+      if (isAdmin && profile?.role !== 'admin') {
+        await supabase.auth.signOut()
+        throw new Error('This account is registered as a student, not a teacher. If this is the first teacher account, the Supabase project owner must run the one-time setup SQL in README.md. Otherwise, an existing teacher must approve your access request.')
+      }
+      if (!isAdmin && profile?.role !== 'student') {
+        await supabase.auth.signOut()
+        throw new Error('This is a teacher account. Please sign in through the Teacher login page.')
+      }
+
+      if (isAdmin) {
         navigate('/admin', { replace: true })
         return
       }
@@ -277,7 +386,7 @@ function AuthPage({ mode }: { mode: 'login' | 'register' | 'admin' | 'admin-regi
   return <main className="auth-page">
     <Link to="/" className="auth-back"><ArrowLeft size={16} /> Back to home</Link>
     <div className="auth-art"><Brand light /><div className="auth-art-copy"><div className="auth-orbit">✦</div><span className="eyebrow">A LITTLE PROGRESS GOES A LONG WAY</span><h1>Your next big thing<br />starts <em>right here.</em></h1><p>Follow your curiosity. Find your rhythm. Surprise yourself with what you can do.</p><div className="auth-art-levels"><span>🌱</span><i /><span>💡</span><i /><span>🚀</span><i /><span>🏆</span></div></div><small>LEARN AT YOUR PACE · GROW YOUR WAY</small></div>
-    <section className="auth-panel"><div className="auth-card"><div className="auth-logo"><span className="brand-mark"><Zap size={17} fill="currentColor" /></span></div><span className="eyebrow">{isAdminPortal ? 'ADMIN PORTAL' : 'YOUR LEARNING JOURNEY'}</span><h2>{isAdmin ? 'Admin sign in' : isAdminRegistration ? 'Request admin access' : isRegister ? 'Create your account' : 'Welcome back'}</h2><p>{isAdmin ? 'Sign in with your approved administrator account.' : isAdminRegistration ? 'Create an account and send an access request to the existing administrators.' : isRegister ? 'Your next level is closer than you think.' : 'Sign in and pick up right where you left off.'}</p>
+    <section className="auth-panel"><div className="auth-card"><div className="auth-logo"><span className="brand-mark"><Zap size={17} fill="currentColor" /></span></div><span className="eyebrow">{isAdminPortal ? 'TEACHER PORTAL' : 'YOUR LEARNING JOURNEY'}</span><h2>{isAdmin ? 'Teacher sign in' : isAdminRegistration ? 'Request teacher access' : isRegister ? 'Create your account' : 'Welcome back'}</h2><p>{isAdmin ? 'Sign in with your approved teacher account.' : isAdminRegistration ? 'Create an account and request access to the teacher workspace.' : isRegister ? 'Your next level is closer than you think.' : 'Sign in and pick up right where you left off.'}</p>
       {!isAdminPortal && <div className="auth-switch"><Link className={!isRegister ? 'selected' : ''} to="/login">Student</Link><Link className={isRegister ? 'selected' : ''} to="/register">Create account</Link></div>}
       <form onSubmit={handleSubmit}>
         {isRegister && <label>Your name<input required name="displayName" placeholder="e.g. Priya Sharma" autoComplete="name" /></label>}
@@ -289,8 +398,8 @@ function AuthPage({ mode }: { mode: 'login' | 'register' | 'admin' | 'admin-regi
       </form>
       {message && <div className={`inline-notice ${messageType}`} role={messageType === 'error' ? 'alert' : 'status'}>{message}</div>}
       {!isAdminPortal && !isRegister && <div className="auth-foot">New to SkillQuest? <Link to="/register">Create an account <ArrowRight size={14} /></Link></div>}
-      {isAdmin && <div className="auth-foot">Need an account? <Link to="/admin/register">Request admin access <ArrowRight size={14} /></Link></div>}
-      {isAdminPortal && <div className="security-note"><ShieldCheck size={17} /> Admin privileges are granted only after approval by an existing administrator.</div>}
+      {isAdmin && <div className="auth-foot">Need an account? <Link to="/admin/register">Request teacher access <ArrowRight size={14} /></Link></div>}
+      {isAdminPortal && <div className="security-note"><ShieldCheck size={17} /> Teacher access is granted only after approval by an existing teacher.</div>}
     </div></section>
   </main>
 }
@@ -300,10 +409,11 @@ function AppShell() {
   const [signOutError, setSignOutError] = useState('')
   const { user, profile, signOut } = useAuth()
   const location = useLocation()
-  const pageLabel = location.pathname.startsWith('/admin') ? 'Admin dashboard' : navItems.find((item) => item.to === location.pathname)?.label ?? (location.pathname.includes('/map') ? 'Course map' : location.pathname.includes('/lesson') ? 'Lesson' : location.pathname.includes('/quiz') ? 'Quiz' : 'Learning')
+  const isTeacher = profile?.role === 'admin'
+  const pageLabel = location.pathname.startsWith('/admin') ? 'Teacher dashboard' : navItems.find((item) => item.to === location.pathname)?.label ?? (location.pathname.includes('/map') ? 'Course map' : location.pathname.includes('/lesson') ? 'Lesson' : location.pathname.includes('/quiz') ? 'Quiz' : 'Learning')
   const displayName = profile?.display_name || user?.email || 'Learner'
   const initials = displayName.slice(0, 1).toUpperCase()
-  return <div className="app-layout"><aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}><div className="sidebar-top"><Brand /><button className="icon-button sidebar-close" onClick={() => setMenuOpen(false)} aria-label="Close navigation"><X size={18} /></button></div><div className="sidebar-section-label">LEARNING SPACE</div><nav className="side-nav">{navItems.map(({ label, to, icon: Icon }, index) => <NavLink key={`${label}-${index}`} to={to} onClick={() => setMenuOpen(false)} className={({ isActive }) => `side-link ${isActive && (to !== '/courses' || index === 1) ? 'active' : ''}`}><Icon size={17} /><span>{label}</span>{label === 'AI Learning Coach' && <span className="new-dot" />}</NavLink>)}</nav>{profile?.role === 'admin' && <><div className="sidebar-section-label admin-label">WORKSPACE</div><NavLink to="/admin" className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}><ShieldCheck size={17} /><span>Admin dashboard</span></NavLink></>}<div className="sidebar-bottom"><button type="button" className="profile-link profile-button" onClick={() => { void signOut().catch((error: unknown) => setSignOutError(error instanceof Error ? error.message : 'Could not sign out.')) }}><span className="profile-avatar">{initials}</span><span className="profile-text"><b>{displayName}</b><small>{profile?.role === 'admin' ? 'Administrator' : 'Student account'}</small></span><LogOut size={16} /></button>{signOutError && <span className="signout-error" role="alert">{signOutError}</span>}</div></aside><div className="app-main"><header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMenuOpen(true)} aria-label="Open navigation"><Menu size={20} /></button><div className="breadcrumbs"><span>SkillQuest</span><ChevronRight size={14} /><b>{pageLabel}</b></div><div className="topbar-right"><span className="topbar-avatar">{initials}</span></div></header><div className="page-content"><Outlet /></div></div>{menuOpen && <button aria-label="Close navigation overlay" className="mobile-scrim" onClick={() => setMenuOpen(false)} />}</div>
+  return <div className="app-layout"><aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}><div className="sidebar-top"><Brand /><button className="icon-button sidebar-close" onClick={() => setMenuOpen(false)} aria-label="Close navigation"><X size={18} /></button></div><div className="sidebar-section-label">{isTeacher ? 'TEACHER WORKSPACE' : 'LEARNING SPACE'}</div>{isTeacher ? <nav className="side-nav"><NavLink to="/admin" onClick={() => setMenuOpen(false)} className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}><ShieldCheck size={17} /><span>Teacher dashboard</span></NavLink></nav> : <nav className="side-nav">{navItems.map(({ label, to, icon: Icon }) => <NavLink key={label} to={to} onClick={() => setMenuOpen(false)} className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}><Icon size={17} /><span>{label}</span>{label === 'Learning Coach' && <span className="new-dot" />}</NavLink>)}</nav>}<div className="sidebar-bottom"><button type="button" className="profile-link profile-button" onClick={() => { void signOut().catch((error: unknown) => setSignOutError(error instanceof Error ? error.message : 'Could not sign out.')) }}><span className="profile-avatar">{initials}</span><span className="profile-text"><b>{displayName}</b><small>{isTeacher ? 'Teacher account' : 'Student account'}</small></span><LogOut size={16} /></button>{signOutError && <span className="signout-error" role="alert">{signOutError}</span>}</div></aside><div className="app-main"><header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMenuOpen(true)} aria-label="Open navigation"><Menu size={20} /></button><div className="breadcrumbs"><span>SkillQuest</span><ChevronRight size={14} /><b>{pageLabel}</b></div><div className="topbar-right"><InstallAppButton /><span className="topbar-avatar">{initials}</span></div></header><div className="page-content"><Outlet /></div></div>{menuOpen && <button aria-label="Close navigation overlay" className="mobile-scrim" onClick={() => setMenuOpen(false)} />}</div>
 }
 
 function PageTitle({ kicker, title, subtitle, action }: { kicker?: string; title: string; subtitle?: string; action?: ReactNode }) {
@@ -341,11 +451,283 @@ function DashboardPage() {
     <div className="welcome-banner"><div><span className="eyebrow">{today.toUpperCase()}</span><h1>Welcome, {displayName} <span>☀️</span></h1><p>Every small step adds up. Ready to make today count?</p></div><div className="welcome-illustration"><div className="welcome-sun">☀</div><div className="welcome-hill hill-back" /><div className="welcome-hill hill-front" /><span className="welcome-plant">🌱</span></div></div>
     <div className="metric-grid"><MetricCard icon={<Flame size={18} />} label="Current streak" value={`${dashboard.currentStreak} days`} detail="Based on your learning activity" color="orange" /><MetricCard icon={<Zap size={18} />} label="Total XP" value={dashboard.xp.toLocaleString()} detail="Earned from completed learning" color="violet" /><MetricCard icon={<Trophy size={18} />} label="Courses completed" value={String(dashboard.completedCourses)} detail="From your enrollments" color="yellow" /><MetricCard icon={<Target size={18} />} label="Overall progress" value={`${dashboard.completionPercentage}%`} detail={`${dashboard.completedLessons} of ${dashboard.totalLessons} lessons`} color="mint" /></div>
     <div className="dashboard-grid">
-      <section className="panel continue-panel"><div className="panel-head"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Continue learning</h2></div><Link className="text-link" to="/courses">All courses <ArrowRight size={15} /></Link></div>{featured && dashboard.continueLesson ? <CourseContinue course={featured} progress={dashboard.continueCourseProgress} lessonTitle={dashboard.continueLesson.title} lessonId={dashboard.continueLesson.id} /> : <div className="empty-state"><BookOpen size={23} /><h3>Your first course is waiting</h3><p>Enroll in a course to start building your learning path.</p><Link to="/courses" className="text-link">Explore courses <ArrowRight size={14} /></Link></div>}</section>
-      <section className="panel goal-panel"><div className="panel-head"><div><span className="eyebrow">A LITTLE EVERY DAY</span><h2>Today's goal</h2></div><Target className="panel-head-icon" size={18} /></div><div className="goal-progress"><div><span>Complete one lesson</span><b>{Math.min(dashboard.dailyLessonsCompleted, 1)} / 1</b></div><div className="progress-track"><span style={{ width: goalDone ? '100%' : '0%' }} /></div></div>{dashboard.continueLesson && featured ? <Link className={`goal-task ${goalDone ? 'complete' : ''}`} to={`/lesson/${dashboard.continueLesson.id}`}><span className="task-check">{goalDone && <Check size={13} />}</span><span><b>{dashboard.continueLesson.title}</b><small>{goalDone ? 'Done for today — nice work!' : 'Continue this lesson'}</small></span><ChevronRight size={17} /></Link> : <div className="goal-task"><span className="task-check" /><span><b>No active lesson yet</b><small>Enroll in a course to set a daily goal.</small></span><ChevronRight size={17} /></div>}</section>
+      <section className="panel continue-panel"><div className="panel-head"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Continue learning</h2></div><Link className="text-link" to="/my-courses">My courses <ArrowRight size={15} /></Link></div>{featured && dashboard.continueLesson ? <CourseContinue course={featured} progress={dashboard.continueCourseProgress} lessonTitle={dashboard.continueLesson.title} lessonId={dashboard.continueLesson.id} /> : <div className="empty-state"><BookOpen size={23} /><h3>Your first course is waiting</h3><p>Enroll in a course to start building your learning path.</p><Link to="/courses" className="text-link">Explore courses <ArrowRight size={14} /></Link></div>}</section>
+      <section className="panel goal-panel"><div className="panel-head"><div><span className="eyebrow">A LITTLE EVERY DAY</span><h2>Today's goal</h2></div><Target className="panel-head-icon" size={18} /></div><div className="goal-progress"><div><span>Complete one lesson</span><b>{Math.min(dashboard.dailyLessonsCompleted, 1)} / 1</b></div><div className="progress-track"><span style={{ width: goalDone ? '100%' : '0%' }} /></div></div>{dashboard.continueLesson && featured ? <Link className={`goal-task ${goalDone ? 'complete' : ''}`} to={`/lesson/${dashboard.continueLesson.id}`}><span className="task-check">{goalDone && <Check size={13} />}</span><span><b>{dashboard.continueLesson.title}</b><small>{goalDone ? 'Done for today — nice work!' : 'Continue this lesson'}</small></span><ChevronRight size={17} /></Link> : <div className="goal-task"><span className="task-check" /><span><b>No active lesson yet</b><small>Enroll in a course to set a daily goal.</small></span><ChevronRight size={17} /></div>}<DailyQuestSummary /></section>
     </div>
-    <section className="dashboard-catalog"><div className="panel-head"><div><span className="eyebrow">FRESHLY PUBLISHED</span><h2>More courses to explore</h2></div><Link className="text-link" to="/courses">Browse catalog <ArrowRight size={15} /></Link></div>{dashboard.recommendedCourses.length ? <div className="course-grid">{dashboard.recommendedCourses.map((record) => <CourseCard key={record.id} course={courseFromRecord(record)} />)}</div> : <div className="empty-state"><BookOpen size={23} /><h3>You’ve explored every course</h3><p>Check back later for new courses from your learning team.</p></div>}</section>
-    <div className="dashboard-grid lower-grid"><section className="panel explore-panel"><div className="panel-head"><div><span className="eyebrow">FIND YOUR NEXT SKILL</span><h2>Explore skills</h2></div><Link className="text-link" to="/courses">Browse all <ArrowRight size={15} /></Link></div><div className="skill-category-grid"><Link to="/courses" className="category-tile category-blue"><span><Code2 size={20} /></span><b>Technical skills</b><small>Build things that work</small></Link><Link to="/courses" className="category-tile category-coral"><span><MessageCircle size={20} /></span><b>People skills</b><small>Make ideas matter</small></Link></div></section><section className="panel recommendations-panel"><div className="panel-head"><div><span className="eyebrow">A THOUGHTFUL NEXT STEP</span><h2>Just for you</h2></div><Sparkles className="panel-head-icon purple-text" size={18} /></div>{dashboard.averageQuizScore !== null ? <div className="recommendation-row"><span className="recommendation-icon purple"><ListChecks size={17} /></span><span><b>Quiz average: {dashboard.averageQuizScore}%</b><small>Calculated from your submitted attempts</small></span></div> : <div className="recommendation-row"><span className="recommendation-icon purple"><BookOpen size={17} /></span><span><b>No quiz results yet</b><small>Take a course quiz to see your results here</small></span></div>}<Link className="recommendation-row" to="/coach"><span className="recommendation-icon mint"><Bot size={17} /></span><span><b>Ask your learning coach</b><small>Open the coach to see current availability</small></span><ChevronRight size={16} /></Link></section></div>
+    <section className="dashboard-catalog"><div className="panel-head"><div><span className="eyebrow">BASED ON YOUR LEARNING</span><h2>Recommended courses</h2>{dashboard.continueCourse && <p className="recommendation-context">Because you’re studying {dashboard.continueCourse.category}</p>}</div><Link className="text-link" to="/recommendations">See all suggestions <ArrowRight size={15} /></Link></div>{dashboard.recommendedCourses.length ? <div className="course-grid">{dashboard.recommendedCourses.map((recommendation) => <div key={recommendation.id}><CourseCard course={courseFromRecord(recommendation)} /><p className="recommendation-context">{recommendation.recommendationReason}{recommendation.recommendationScore > 0 ? ` · ${recommendation.recommendationScore}% match` : ''}</p></div>)}</div> : <div className="empty-state"><BookOpen size={23} /><h3>You’ve explored every course</h3><p>Check back later for new courses from your learning team.</p></div>}</section>
+    <div className="dashboard-grid lower-grid"><section className="panel explore-panel"><div className="panel-head"><div><span className="eyebrow">FIND YOUR NEXT SKILL</span><h2>Explore skills</h2></div><Link className="text-link" to="/courses">Browse all <ArrowRight size={15} /></Link></div><div className="skill-category-grid"><Link to="/courses" className="category-tile category-blue"><span><Code2 size={20} /></span><b>Technical skills</b><small>Build things that work</small></Link><Link to="/courses" className="category-tile category-coral"><span><MessageCircle size={20} /></span><b>People skills</b><small>Make ideas matter</small></Link></div></section><section className="panel recommendations-panel"><div className="panel-head"><div><span className="eyebrow">A THOUGHTFUL NEXT STEP</span><h2>Just for you</h2></div><Sparkles className="panel-head-icon purple-text" size={18} /></div>{dashboard.averageQuizScore !== null ? <div className="recommendation-row"><span className="recommendation-icon purple"><ListChecks size={17} /></span><span><b>Quiz average: {dashboard.averageQuizScore}%</b><small>Calculated from your submitted attempts</small></span></div> : <div className="recommendation-row"><span className="recommendation-icon purple"><BookOpen size={17} /></span><span><b>No quiz results yet</b><small>Take a course quiz to see your results here</small></span></div>}<Link className="recommendation-row" to="/recommendations"><span className="recommendation-icon mint"><Sparkles size={17} /></span><span><b>Get course suggestions</b><small>See matches from your courses and quiz topics</small></span><ChevronRight size={16} /></Link></section></div>
+  </div>
+}
+
+function MyCoursesPage() {
+  const { user } = useAuth()
+  const [courses, setCourses] = useState<CourseRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    if (!user) return
+    setLoading(true)
+    setError('')
+    void loadStudentCourses(user.id)
+      .then((records) => { if (active) setCourses(records) })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load your enrolled courses.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [user?.id, reloadKey])
+
+  return <div className="page-stack">
+    <PageTitle kicker="YOUR LEARNING PATHS" title="My courses" subtitle="Courses you’ve enrolled in, all in one place." />
+    {error && <div className="error-banner" role="alert">Couldn’t load your courses: {error}<button className="text-button" onClick={() => setReloadKey((key) => key + 1)}>Retry</button></div>}
+    {loading ? <div className="loading-card">Loading your enrolled courses…</div> : courses.length
+      ? <div className="course-grid">{courses.map((record) => <CourseCard key={record.id} course={courseFromRecord(record)} ctaLabel="Continue course" />)}</div>
+      : !error && <div className="empty-state"><BookOpen size={25} /><h3>No enrolled courses yet</h3><p>Browse the catalog and enroll in a course to see it here.</p><Link to="/courses" className="text-link">Explore available courses <ArrowRight size={14} /></Link></div>}
+  </div>
+}
+
+function LeaderboardPage() {
+  const { user } = useAuth()
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([])
+  const [courses, setCourses] = useState<CourseRecord[]>([])
+  const [period, setPeriod] = useState<'weekly' | 'all_time' | 'course'>('weekly')
+  const [courseId, setCourseId] = useState('')
+  const [search, setSearch] = useState('')
+  const [optedIn, setOptedIn] = useState(true)
+  const [privacyBusy, setPrivacyBusy] = useState(false)
+  const [privacyError, setPrivacyError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    if (!user) return
+    void Promise.all([
+      loadStudentCourses(user.id, false),
+      loadLeaderboardOptIn(user.id),
+      period !== 'course' || courseId ? loadStudentLeaderboard(period, period === 'course' ? courseId : null) : Promise.resolve([]),
+    ]).then(([enrolledCourses, privacyChoice, rows]) => {
+      if (!active) return
+      setCourses(enrolledCourses)
+      setOptedIn(privacyChoice)
+      setEntries(rows)
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : 'Could not load leaderboard data.')
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [user?.id, period, courseId, reloadKey])
+
+  async function updatePrivacyChoice() {
+    if (!user) return
+    setPrivacyBusy(true)
+    setPrivacyError('')
+    try {
+      await setLeaderboardOptIn(user.id, !optedIn)
+      setOptedIn(!optedIn)
+      setReloadKey((key) => key + 1)
+    } catch (cause) {
+      setPrivacyError(cause instanceof Error ? cause.message : 'Could not update your leaderboard privacy.')
+    } finally {
+      setPrivacyBusy(false)
+    }
+  }
+
+  const visibleEntries = entries.filter((entry) => entry.displayName.toLowerCase().includes(search.trim().toLowerCase()))
+  const visiblePodium = visibleEntries.filter((entry) => entry.position <= 3)
+  const visibleRows = visibleEntries.filter((entry) => entry.position > 3)
+  const currentEntry = entries.find((entry) => entry.isCurrentUser)
+  const periodLabel = period === 'weekly' ? 'This week' : period === 'all_time' ? 'All time' : 'Course ranking'
+  const badgeTitle = (key: string) => ({
+    first_steps: 'First Steps',
+    quiz_master: 'Quiz Master',
+    consistent_learner: 'Consistent Learner',
+    level_explorer: 'Level Explorer',
+    skill_builder: 'Skill Builder',
+  })[key] ?? key.replaceAll('_', ' ')
+
+  return <div className="page-stack">
+    <section className="leaderboard-hero">
+      <span className="leaderboard-hero-art" aria-hidden="true"><Trophy size={52} /></span>
+      <div className="leaderboard-hero-copy">
+        <span className="eyebrow">LEARN · EARN XP · LEVEL UP</span>
+        <h1>Leaderboard</h1>
+        <p>Celebrate real learning progress and see how you rank with your community.</p>
+      </div>
+      <div className="leaderboard-period-card"><Flame size={16} /><span><b>{periodLabel}</b><small>{period === 'course' ? courses.find((course) => course.id === courseId)?.title ?? 'Choose a course' : period === 'weekly' ? 'Ranked by XP earned this week' : 'Ranked by all-time XP'}</small></span></div>
+      <span className="leaderboard-hero-spark leaderboard-spark-one" aria-hidden="true">✦</span>
+      <span className="leaderboard-hero-spark leaderboard-spark-two" aria-hidden="true">✦</span>
+    </section>
+    <div className="leaderboard-toolbar">
+      <div className="leaderboard-tabs">{([{ key: 'weekly', label: 'Weekly' }, { key: 'all_time', label: 'All-Time' }, { key: 'course', label: 'Course-Wise' }] as const).map(({ key, label }) => <button key={key} className={`filter-chip ${period === key ? 'active' : ''}`} onClick={() => setPeriod(key)}>{label}</button>)}</div>
+      {period === 'course' && <label className="filter-select leaderboard-course-select"><span>Course</span><select value={courseId} onChange={(event) => setCourseId(event.target.value)}><option value="">Choose a course</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select><ChevronDown size={14} /></label>}
+      <div className="leaderboard-search"><Search size={15} /><input aria-label="Search ranked students" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name..." /></div>
+    </div>
+    {privacyError && <div className="error-banner" role="alert">{privacyError}</div>}
+    {error && <div className="error-banner" role="alert">Couldn’t load the leaderboard: {error}<button className="text-button" onClick={() => setReloadKey((key) => key + 1)}>Retry</button></div>}
+    {loading ? <div className="loading-card">Loading student rankings…</div> : period === 'course' && !courseId
+      ? <div className="empty-state"><BookOpen size={25} /><h3>Choose one of your courses</h3><p>Course rankings are limited to courses you’re enrolled in.</p></div>
+      : <div className="leaderboard-layout">
+        <div className="leaderboard-main">
+          {visiblePodium.length > 0 && <section className="leaderboard-podium" aria-label="Top three students">{visiblePodium.map((entry) => <LeaderboardStudent key={entry.position} entry={entry} podium badgeTitle={badgeTitle} />)}</section>}
+          <section className="panel leaderboard-panel">
+            <div className="leaderboard-head"><span>RANK</span><span>STUDENT</span><span>BADGES</span><span>TOTAL XP</span></div>
+            {visibleRows.map((entry) => <LeaderboardStudent key={entry.position} entry={entry} badgeTitle={badgeTitle} />)}
+            {!entries.length && <div className="leaderboard-empty"><Trophy size={24} /><b>{optedIn ? 'No rankings yet' : 'You are hidden from rankings'}</b><span>{optedIn ? 'Earn XP by completing lessons and passing quizzes.' : 'You can make your ranking visible below.'}</span></div>}
+            {entries.length > 0 && !visibleEntries.length && <div className="leaderboard-empty"><Search size={22} /><b>No matching students</b><span>Try another display name.</span></div>}
+            {visiblePodium.length > 0 && visibleRows.length === 0 && <div className="leaderboard-table-note">Showing the top-ranked students above.</div>}
+          </section>
+        </div>
+        <aside className="leaderboard-aside">
+          <section className="panel leaderboard-your-rank">
+            <div className="leaderboard-aside-title"><Trophy size={17} /><b>Your rank</b></div>
+            {currentEntry
+              ? <><strong>#{currentEntry.position}</strong><div className="leaderboard-your-xp"><Zap size={14} fill="currentColor" /> {currentEntry.totalXp.toLocaleString()} XP</div><p>{currentEntry.position === 1 ? 'You are at the top—keep up the great work!' : `Keep learning to climb above rank #${currentEntry.position - 1}.`}</p></>
+              : <><strong className="leaderboard-rank-private">—</strong><p>{optedIn ? 'Your rank will appear here when you have XP in this ranking.' : 'Your profile is hidden from public rankings.'}</p></>}
+            <div className="leaderboard-privacy"><div><b>Leaderboard visibility</b><small>{optedIn ? 'Your name and XP are visible.' : 'You are hidden from rankings.'}</small></div><button type="button" className={`button ${optedIn ? 'button-outline' : 'button-primary'} button-small`} disabled={privacyBusy} onClick={() => void updatePrivacyChoice()}>{privacyBusy ? 'Saving…' : optedIn ? 'Hide me' : 'Show me'}</button></div>
+            {privacyError && <div className="leaderboard-privacy-error" role="alert">{privacyError}</div>}
+          </section>
+          <section className="panel leaderboard-badge-summary">
+            <div className="leaderboard-aside-title"><Award size={17} /><b>Your badges</b></div>
+            {currentEntry?.badgeKeys.length
+              ? <div className="leaderboard-earned-badges">{currentEntry.badgeKeys.map((badge) => <span key={badge} title={badgeTitle(badge)}><Award size={15} />{badgeTitle(badge)}</span>)}</div>
+              : <p>Earn badges by completing lessons, quizzes, and learning milestones.</p>}
+          </section>
+          <section className="leaderboard-quote"><Sparkles size={17} /><p>Small steps every day lead to big results.</p></section>
+        </aside>
+      </div>}
+  </div>
+}
+
+function LeaderboardStudent({ entry, podium = false, badgeTitle }: { entry: LeaderboardEntry; podium?: boolean; badgeTitle: (key: string) => string }) {
+  const person = <><span className="leaderboard-avatar">{entry.avatarUrl ? <img src={entry.avatarUrl} alt="" /> : entry.displayName.slice(0, 1).toUpperCase()}</span><span className="leaderboard-name">{entry.displayName}{entry.isCurrentUser && <small>You</small>}</span></>
+  const badges = <span className="leaderboard-badges" aria-label={entry.badgeKeys.length ? entry.badgeKeys.map(badgeTitle).join(', ') : 'No badges earned yet'}>{entry.badgeKeys.length ? entry.badgeKeys.slice(0, 3).map((badge) => <span key={badge} title={badgeTitle(badge)}><Award size={13} /></span>) : <small>—</small>}</span>
+  return podium
+    ? <article className={`podium-card podium-${entry.position} ${entry.isCurrentUser ? 'current-student' : ''}`}><b className="podium-rank">{entry.position === 1 ? <Crown size={19} /> : `#${entry.position}`}</b><span className="podium-avatar">{entry.avatarUrl ? <img src={entry.avatarUrl} alt="" /> : entry.displayName.slice(0, 1).toUpperCase()}</span><b className="podium-name">{entry.displayName}{entry.isCurrentUser && <small>You</small>}</b><b className="podium-xp"><Zap size={14} fill="currentColor" /> {entry.totalXp.toLocaleString()} XP</b>{badges}</article>
+    : <div className={`leaderboard-row ${entry.isCurrentUser ? 'current-student' : ''}`}><b className="leaderboard-position">#{entry.position}</b><span className="leaderboard-person">{person}</span>{badges}<b className="leaderboard-xp"><Zap size={14} fill="currentColor" />{entry.totalXp.toLocaleString()} XP</b></div>
+}
+
+function DailyQuestSummary() {
+  const [quests, setQuests] = useState<DailyQuest[] | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    void loadDailyQuests().then((items) => {
+      if (active) setQuests(items)
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : 'Could not load daily quest progress.')
+    })
+    return () => { active = false }
+  }, [])
+  if (error) return <div className="daily-quest-summary-error" role="status">Daily quests are temporarily unavailable.</div>
+  if (!quests) return <div className="daily-quest-summary-loading">Loading daily quests…</div>
+  const complete = quests.filter((quest) => quest.claimed).length
+  return <Link className="daily-quest-summary" to="/quests"><span><CalendarCheck size={16} /><b>Daily quests</b></span><span className="daily-quest-summary-progress">{complete}/{quests.length}</span><div className="progress-track"><span style={{ width: `${Math.round(complete / quests.length * 100)}%` }} /></div><small>Complete quests and earn bonus XP</small><ChevronRight size={15} /></Link>
+}
+
+function DailyQuestsPage() {
+  const { user } = useAuth()
+  const [quests, setQuests] = useState<DailyQuest[]>([])
+  const [insights, setInsights] = useState<StudentLearningInsights | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busyKey, setBusyKey] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  useEffect(() => {
+    let active = true
+    if (!user) return
+    setLoading(true)
+    setError('')
+    void Promise.all([loadDailyQuests(), loadStudentLearningInsights(user.id)])
+      .then(([dailyQuests, learningInsights]) => {
+        if (!active) return
+        setQuests(dailyQuests)
+        setInsights(learningInsights)
+      })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load daily quests.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [user?.id, reloadKey])
+
+  async function claim(quest: DailyQuest) {
+    setBusyKey(quest.key)
+    setError('')
+    setNotice('')
+    try {
+      const xp = await claimDailyQuest(quest.key)
+      setNotice(`Quest completed! ${xp} XP added to your account.`)
+      setReloadKey((key) => key + 1)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not claim this quest reward.')
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  const completeCount = quests.filter((quest) => quest.claimed).length
+  const totalRewards = quests.filter((quest) => quest.claimed).reduce((sum, quest) => sum + quest.xpReward, 0)
+  const revision = insights?.topicPerformance.find((topic) => topic.isWeak)
+  const nextLesson = insights?.recommendedLessons.find((item) => item.reason.includes('next unfinished'))
+  const availableQuiz = insights?.topicPerformance[0]
+    ?? insights?.recommendedLessons.find((item) => item.quizId)
+  const availableQuizId = availableQuiz && 'quizId' in availableQuiz ? availableQuiz.quizId : null
+  const actionFor = (quest: DailyQuest) => {
+    if (quest.key === 'revise_topic' && revision) return { label: 'Start revision', to: `/lesson/${revision.lesson.id}` }
+    if (quest.key === 'pass_quiz' && availableQuizId) return { label: 'Practice quiz', to: `/quiz/${availableQuizId}` }
+    if ((quest.key === 'complete_lesson' || quest.key === 'complete_levels') && nextLesson) return { label: 'Start lesson', to: `/lesson/${nextLesson.lesson.id}` }
+    return null
+  }
+  return <div className="page-stack">
+    <PageTitle kicker="SMALL WINS, EVERY DAY" title="Daily quests" subtitle="Your progress is checked against completed lessons, passed quizzes, and real learning activity." />
+    <section className="quest-overview panel"><div><span className="eyebrow">TODAY’S PROGRESS · UTC</span><h2>{completeCount} / {quests.length} quests claimed</h2><div className="progress-track"><span style={{ width: `${quests.length ? completeCount / quests.length * 100 : 0}%` }} /></div></div><div className="quest-xp-total"><Zap size={18} fill="currentColor" /><span><b>+{totalRewards} XP</b><small>Earned today</small></span></div></section>
+    {error && <div className="error-banner" role="alert">{error}<button className="text-button" onClick={() => setReloadKey((key) => key + 1)}>Retry</button></div>}
+    {notice && <div className="inline-notice success" role="status">{notice}</div>}
+    {loading ? <div className="loading-card">Checking your verified daily progress…</div> : <div className="quest-grid">{quests.map((quest) => {
+      const progress = Math.min(quest.currentCount, quest.targetCount)
+      const eligible = progress >= quest.targetCount
+      const action = actionFor(quest)
+      return <article className={`panel quest-card ${quest.claimed ? 'quest-claimed' : ''}`} key={quest.key}><div className="quest-card-head"><span className={`quest-icon ${quest.claimed ? 'done' : ''}`}>{quest.claimed ? <CheckCircle2 size={20} /> : quest.key === 'pass_quiz' ? <ListChecks size={19} /> : quest.key === 'revise_topic' ? <Lightbulb size={19} /> : <BookOpen size={19} />}</span><span className="quest-reward"><Zap size={13} fill="currentColor" /> +{quest.xpReward} XP</span></div><h2>{quest.title}</h2><p>{quest.description}</p><div className="quest-progress-label"><span>Verified progress</span><b>{progress} / {quest.targetCount}</b></div><div className="progress-track"><span style={{ width: `${Math.round(progress / quest.targetCount * 100)}%` }} /></div>{quest.claimed ? <span className="quest-status completed"><Check size={14} /> Reward claimed</span> : eligible ? <button className="button button-primary quest-action" disabled={busyKey === quest.key} onClick={() => void claim(quest)}>{busyKey === quest.key ? 'Verifying…' : 'Claim XP'} <ArrowRight size={14} /></button> : action ? <Link className="button button-outline quest-action" to={action.to}>{action.label} <ArrowRight size={14} /></Link> : <span className="quest-status locked"><LockKeyhole size={13} /> {quest.key === 'revise_topic' ? 'Complete a lesson quiz to unlock revision' : 'Enroll in a course to begin'}</span>}</article>
+    })}</div>}
+    <p className="quest-timezone-note">Quests reset at 00:00 UTC. Rewards are validated by the learning database and can only be claimed once per quest each day.</p>
+  </div>
+}
+
+function AchievementsPage() {
+  const [achievements, setAchievements] = useState<Achievement[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [category, setCategory] = useState('All')
+  const [reloadKey, setReloadKey] = useState(0)
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    void loadStudentAchievements()
+      .then((rows) => { if (active) setAchievements(rows) })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load achievements.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [reloadKey])
+  const categories = ['All', ...new Set(achievements.map((achievement) => achievement.category))]
+  const visible = achievements.filter((achievement) => category === 'All' || achievement.category === category)
+  const earned = achievements.filter((achievement) => achievement.earnedAt)
+  const iconFor = (key: string) => ({
+    first_steps: <BookOpen size={22} />,
+    quiz_master: <ListChecks size={22} />,
+    consistent_learner: <Flame size={22} />,
+    level_explorer: <Compass size={22} />,
+    skill_builder: <Trophy size={22} />,
+  })[key] ?? <Award size={22} />
+  return <div className="page-stack">
+    <PageTitle kicker="MILESTONES YOU’VE EARNED" title="Achievements" subtitle="Badges unlock automatically from verified lessons, quiz results, and learning activity." />
+    <section className="achievement-overview panel"><span className="achievement-overview-icon"><Trophy size={25} /></span><div><b>Achievements</b><small>Clear goals, earned through your learning progress.</small></div><span className="achievement-count">{earned.length} / {achievements.length} earned</span></section>
+    <div className="achievement-filters">{categories.map((item) => <button className={`filter-chip ${category === item ? 'active' : ''}`} key={item} onClick={() => setCategory(item)}>{item}</button>)}</div>
+    {error && <div className="error-banner" role="alert">Couldn’t load achievements: {error}<button className="text-button" onClick={() => setReloadKey((key) => key + 1)}>Retry</button></div>}
+    {loading ? <div className="loading-card">Checking your earned badges…</div> : <div className="achievement-grid">{visible.map((achievement) => <article className={`panel achievement-card ${achievement.earnedAt ? 'earned' : 'locked'}`} key={achievement.key}><span className={`achievement-badge ${achievement.key}`}>{achievement.earnedAt ? iconFor(achievement.key) : <LockKeyhole size={20} />}</span><span className="achievement-category">{achievement.category}</span><h2>{achievement.title}</h2><p>{achievement.description}</p><span className={`achievement-status ${achievement.earnedAt ? 'unlocked' : ''}`}>{achievement.earnedAt ? `Earned ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(achievement.earnedAt))}` : 'Locked · keep learning'}</span></article>)}</div>}
   </div>
 }
 
@@ -419,23 +801,37 @@ function CourseExplorer() {
   const [courseList, setCourseList] = useState<Course[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [bookmarkError, setBookmarkError] = useState('')
+  const [bookmarkLoading, setBookmarkLoading] = useState(true)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let active = true
     setLoading(true)
     setLoadError('')
-    void Promise.all([loadPublishedCourses(), loadCourseBookmarks()])
-      .then(([records, bookmarks]) => {
-        if (!active) return
-        setCourseList(records.map(courseFromRecord))
-        setSaved(bookmarks)
+    setBookmarkError('')
+    setBookmarkLoading(true)
+    void loadPublishedCourses()
+      .then((records) => {
+        if (active) setCourseList(records.map(courseFromRecord))
       })
       .catch((error: unknown) => {
         if (active) setLoadError(error instanceof Error ? error.message : 'Could not load courses.')
       })
       .finally(() => { if (active) setLoading(false) })
+    void loadCourseBookmarks()
+      .then((bookmarks) => {
+        if (!active) return
+        setSaved(bookmarks)
+        setBookmarkLoading(false)
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        setBookmarkError(error instanceof Error ? error.message : 'Could not load your saved courses.')
+        setBookmarkLoading(false)
+      })
     return () => { active = false }
-  }, [])
+  }, [reloadKey])
 
   const filtered = courseList
     .filter((course) => course.title.toLowerCase().includes(query.toLowerCase()) || course.description.toLowerCase().includes(query.toLowerCase()))
@@ -464,8 +860,9 @@ function CourseExplorer() {
     }
   }
   return <div className="page-stack">
-    <PageTitle kicker="FIND YOUR NEXT ADVENTURE" title="Explore courses" subtitle="Curiosity looks good on you. Find a skill that feels like your next step." />
-    {loadError && <div className="error-banner" role="alert"><span>Couldn’t load courses: {loadError}</span><button className="text-button" onClick={() => window.location.reload()}>Try again</button></div>}
+    <PageTitle kicker="AVAILABLE COURSES" title="Explore skills" subtitle="Browse every published course and find your next skill to learn." />
+    {loadError && <div className="error-banner" role="alert"><span>Couldn’t load courses: {loadError}</span><button className="text-button" onClick={() => setReloadKey((key) => key + 1)}>Try again</button></div>}
+    {bookmarkError && <div className="inline-notice error" role="alert"><span>Course listings loaded, but saved-course status is unavailable: {bookmarkError}</span><button className="text-button" onClick={() => setReloadKey((key) => key + 1)}>Retry</button></div>}
     <section className="explore-toolbar">
       <label className="search-input"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search courses, skills, or topics..." /></label>
       <label className="filter-select"><span>Category</span><select value={category} onChange={(event) => setCategory(event.target.value)}><option>All skills</option>{categories.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={14} /></label>
@@ -476,8 +873,8 @@ function CourseExplorer() {
       <label className="sort-button"><span>Sort:</span><select value={sort} onChange={(event) => setSort(event.target.value)}><option>Popular</option><option>Difficulty</option><option>Title</option></select><ChevronDown size={14} /></label>
     </div>
     {loading ? <div className="loading-card">Loading courses from your learning catalog…</div> : filtered.length
-      ? <div className="course-grid">{filtered.map((course) => <CourseCard key={course.id} course={course} saved={Boolean(course.uuid && saved.includes(course.uuid))} bookmarkBusy={bookmarkBusy === course.id} onSave={() => { void toggleBookmark(course) }} />)}</div>
-      : loadError ? null : courseList.length === 0 ? <div className="empty-state"><BookOpen size={25} /><h3>No published courses yet</h3><p>Published courses will appear here when your learning catalog is ready.</p></div> : <div className="empty-state"><Search size={25} /><h3>No courses found</h3><p>Try a different search or filter.</p><button className="text-button" onClick={() => { setQuery(''); setCategory('All skills'); setDifficulty('Any level') }}>Clear filters</button></div>}
+      ? <div className="course-grid">{filtered.map((course) => <CourseCard key={course.id} course={course} saved={Boolean(course.uuid && saved.includes(course.uuid))} bookmarkBusy={bookmarkBusy === course.id || bookmarkLoading} onSave={bookmarkError || bookmarkLoading ? undefined : () => { void toggleBookmark(course) }} />)}</div>
+      : loadError ? <div className="empty-state"><BookOpen size={25} /><h3>Course catalog unavailable</h3><p>Check the Supabase connection and confirm the initial LMS migration has been applied.</p><button className="text-button" onClick={() => setReloadKey((key) => key + 1)}>Retry loading courses</button></div> : courseList.length === 0 ? <div className="empty-state"><BookOpen size={25} /><h3>No published courses yet</h3><p>Published courses will appear here when your learning catalog is ready.</p></div> : <div className="empty-state"><Search size={25} /><h3>No courses found</h3><p>Try a different search or filter.</p><button className="text-button" onClick={() => { setQuery(''); setCategory('All skills'); setDifficulty('Any level') }}>Clear filters</button></div>}
   </div>
 }
 
@@ -508,8 +905,8 @@ function resourceHost(url: string) {
   }
 }
 
-function CourseCard({ course, saved = false, bookmarkBusy = false, onSave }: { course: Course; saved?: boolean; bookmarkBusy?: boolean; onSave?: () => void }) {
-  return <article className="course-card"><div className={`course-card-art cover-${course.color}`}><span className="course-art-emoji">{course.icon}</span><span className="art-spark">✦</span><span className="course-level-tag">{course.difficulty}</span>{onSave && <button className={`save-course ${saved ? 'saved' : ''}`} aria-label={saved ? 'Remove bookmark' : 'Bookmark course'} disabled={bookmarkBusy} onClick={onSave}><Bookmark size={16} fill={saved ? 'currentColor' : 'none'} /></button>}</div><div className="course-card-content"><div className="course-meta"><span>{course.category}</span></div><h3>{course.title}</h3><p>{course.description}</p><div className="course-facts"><span><Clock3 size={14} />{course.duration}</span>{course.lessons > 0 && <span><BookOpen size={14} />{course.lessons} levels</span>}{course.rating && <span><Star size={14} fill="currentColor" />{course.rating}</span>}</div><Link to={`/courses/${course.id}/map`} className="course-cta">Explore course<ArrowRight size={15} /></Link></div></article>
+function CourseCard({ course, saved = false, bookmarkBusy = false, onSave, ctaLabel = 'Explore course' }: { course: Course; saved?: boolean; bookmarkBusy?: boolean; onSave?: () => void; ctaLabel?: string }) {
+  return <article className="course-card"><div className={`course-card-art cover-${course.color}`}><span className="course-art-emoji">{course.icon}</span><span className="art-spark">✦</span><span className="course-level-tag">{course.difficulty}</span>{onSave && <button className={`save-course ${saved ? 'saved' : ''}`} aria-label={saved ? 'Remove bookmark' : 'Bookmark course'} disabled={bookmarkBusy} onClick={onSave}><Bookmark size={16} fill={saved ? 'currentColor' : 'none'} /></button>}</div><div className="course-card-content"><div className="course-meta"><span>{course.category}</span></div><h3>{course.title}</h3><p>{course.description}</p><div className="course-facts"><span><Clock3 size={14} />{course.duration}</span>{course.lessons > 0 && <span><BookOpen size={14} />{course.lessons} levels</span>}{course.rating && <span><Star size={14} fill="currentColor" />{course.rating}</span>}</div><Link to={`/courses/${course.id}/map`} className="course-cta">{ctaLabel}<ArrowRight size={15} /></Link></div></article>
 }
 
 function CourseMap() {
@@ -738,7 +1135,7 @@ function LessonPage() {
       </> : tab === 'Notes' ? <div className="lesson-body tab-body"><h2>Your lesson notes</h2><p>Notes are private to your account and saved to your learning profile.</p><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Jot down a thought, example, or question..." rows={7} /><button className="button button-primary" disabled={busy} onClick={() => void saveNote()}>{busy ? 'Saving…' : 'Save notes'} <Check size={15} /></button></div> : <div className="lesson-body tab-body"><h2>Helpful resources</h2>{lesson.resource_urls.filter((url) => /^https?:\/\//i.test(url)).length ? lesson.resource_urls.filter((url) => /^https?:\/\//i.test(url)).map((url) => <a className="resource-card" href={url} key={url} target="_blank" rel="noreferrer"><span className="resource-icon"><FileText size={19} /></span><div><b>{resourceHost(url)}</b><small>{url}</small></div><ArrowRight size={16} /></a>) : <div className="empty-state"><Bookmark size={23} /><h3>No resources attached</h3><p>The course author has not added any resource links yet.</p></div>}</div>}
     </main><aside className="lesson-aside">
       <div className="panel lesson-progress-panel"><span className="eyebrow">YOUR PROGRESS</span><h3>Level {number}: {title}</h3><div className="progress-track"><span style={{ width: complete ? '100%' : '35%' }} /></div><small>{complete ? 'Lesson completion saved' : 'Mark complete when you finish'}</small><button className={`button ${complete ? 'button-outline' : 'button-primary'} complete-button`} disabled={busy || complete} onClick={() => void markComplete()}>{complete ? <CheckCircle2 size={16} /> : <Check size={15} />}{complete ? 'Completed' : busy ? 'Saving…' : 'Mark as complete'}</button></div>
-      <div className="panel lesson-ai-panel"><span className="coach-bubble"><Bot size={18} /></span><h3>Need a hand?</h3><p>Your learning coach can help make tricky ideas click.</p><Link className="button button-outline full-button" to="/coach">Ask your coach <ArrowRight size={15} /></Link></div>
+      <div className="panel lesson-recommendations-panel"><span className="recommendation-bubble"><Sparkles size={18} /></span><h3>Find your next course</h3><p>Get course matches based on your learning history and quiz topics.</p><Link className="button button-outline full-button" to="/recommendations">See suggestions <ArrowRight size={15} /></Link></div>
       {lesson.quizzes && <div className="panel lesson-next-panel"><span className="eyebrow">ASSESS YOUR LEARNING</span><b>{lesson.quizzes.title}</b><small>Pass to finish this level and continue.</small><Link className="button button-outline full-button" to={`/quiz/${lesson.quizzes.id}`}>Start quiz <ArrowRight size={15} /></Link></div>}
     </aside></div>
     <div className="lesson-footer"><button className="button button-outline" onClick={() => navigate(`/courses/${lesson.courses?.slug ?? ''}/map`)}><ArrowLeft size={15} /> Course map</button>{lesson.quizzes && <Link className="button button-primary" to={`/quiz/${lesson.quizzes.id}`}>Go to quiz <ArrowRight size={15} /></Link>}</div>
@@ -809,17 +1206,70 @@ function QuizPage() {
   </div>
 }
 
-function CoachPage() {
-  const [input, setInput] = useState('')
-  const [messages, setMessages] = useState([{ from: 'coach', text: "Hey Priya! 👋 I'm your learning coach. What's on your mind today? We can talk through a tricky idea, make a study plan, or just celebrate a little win." }])
-  function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!input.trim()) return
-    const question = input.trim()
-    setMessages((current) => [...current, { from: 'you', text: question }, { from: 'coach', text: `Great question! For now, I can help with the ideas covered in your demo lessons. Try breaking "${question}" into one small part at a time, and connect it to a real-world example. Once the AI service is configured, I'll be able to give you a more personalized explanation.` }])
-    setInput('')
+function CourseRecommendationsPage() {
+  const { user } = useAuth()
+  const [insights, setInsights] = useState<StudentLearningInsights | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    if (!user) return
+    setLoading(true)
+    setError('')
+    void loadStudentLearningInsights(user.id)
+      .then((data) => { if (active) setInsights(data) })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Could not load course recommendations.')
+      })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [user?.id])
+
+  const topicsToPractise = insights?.topicPerformance.filter((topic) => topic.isWeak).slice(0, 3) ?? []
+  return <div className="page-stack">
+    <PageTitle kicker="YOUR NEXT LEARNING PATH" title="Course suggestions" subtitle="Course matches improve as you enroll, complete lessons, and take quizzes." />
+    <section className="panel recommendation-method">
+      <span className="recommendation-method-icon"><Sparkles size={20} /></span>
+      <div><b>Personalized course matching</b><p>This on-device recommender compares course titles, descriptions, categories, and difficulty with your enrolled courses and quiz topics. No external AI or recommendation API is used.</p></div>
+    </section>
+    {topicsToPractise.length > 0 && <section className="panel recommendation-topics">
+      <b>Topics you can strengthen</b>
+      <div>{topicsToPractise.map((topic) => <span key={topic.quizId}>{topic.topic} · {topic.score}%</span>)}</div>
+    </section>}
+    {loading ? <div className="loading-card">Finding courses that fit your learning history…</div>
+      : error ? <div className="error-banner" role="alert">Couldn’t load recommendations: {error}<button className="text-button" onClick={() => window.location.reload()}>Retry</button></div>
+        : insights?.recommendedCourses.length ? <div className="recommendation-course-grid">
+          {insights.recommendedCourses.map((course) => <article className="panel recommendation-course-card" key={course.id}>
+            <div className="recommendation-course-top"><span className="course-level-tag">{course.difficulty}</span>{course.recommendationScore > 0 && <b>{course.recommendationScore}% match</b>}</div>
+            <span className="eyebrow">{course.category}</span>
+            <h2>{course.title}</h2>
+            <p>{course.description}</p>
+            <div className="recommendation-course-reason"><Sparkles size={15} /><span>{course.recommendationReason}</span></div>
+            <Link className="button button-primary button-small" to={`/courses/${course.slug}/map`}>View course <ArrowRight size={14} /></Link>
+          </article>)}
+        </div>
+        : <div className="empty-state"><BookOpen size={23} /><h3>{insights?.activeCourses.length ? 'You’re up to date' : 'No courses are published yet'}</h3><p>{insights?.activeCourses.length ? 'You are already enrolled in every published course. Check the catalog again when new courses are added.' : 'Published courses will appear in the catalog and recommendations when they are ready.'}</p><Link className="button button-outline button-small" to="/courses">Browse courses <ArrowRight size={14} /></Link></div>}
+  </div>
+}
+
+export function createLocalCoachReply(question: string, insights: StudentLearningInsights | null): string {
+  const prompt = question.toLocaleLowerCase()
+  if (!insights) return 'Course learning data is not available yet.'
+  const concepts = [
+    { terms: ['git'], reply: 'Git records changes to files so you can review or restore earlier versions. A commit is a saved checkpoint; branches let you work on a separate line of changes before combining it with another branch.' },
+  ]
+  const concept = concepts.find((item) => item.terms.some((term) => prompt.includes(term)))
+  if (concept) return concept.reply
+
+  const matchingLesson = insights.recommendedLessons.find((item) =>
+    prompt.includes(item.lesson.title.toLocaleLowerCase()) || prompt.includes(item.course.title.toLocaleLowerCase()),
+  )
+  if (matchingLesson) {
+    return `For "${matchingLesson.lesson.title}" in ${matchingLesson.course.title}, start by reviewing the lesson, then summarize its main idea in one sentence. ${matchingLesson.reason} Tell me which part feels unclear and I can suggest a way to practise it.`
   }
-  return <div className="coach-page"><PageTitle kicker="A HELPFUL VOICE, WHENEVER YOU NEED IT" title="Your learning coach" subtitle="Ask a question, untangle an idea, or figure out what to learn next." action={<button className="icon-button"><Settings size={17} /></button>} /><div className="coach-layout"><section className="panel coach-chat"><div className="chat-header"><span className="coach-avatar"><Bot size={20} /></span><div><b>Your learning coach</b><small><i /> Here to help you learn</small></div><span className="demo-tag">Demo mode</span></div><div className="chat-messages">{messages.map((message, index) => <div className={`chat-message ${message.from === 'you' ? 'mine' : ''}`} key={`${message.from}-${index}`}><span className="chat-message-avatar">{message.from === 'you' ? 'P' : <Bot size={15} />}</span><p>{message.text}</p></div>)}</div><form className="chat-composer" onSubmit={sendMessage}><input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a question or tell me what's on your mind..." aria-label="Message your learning coach" /><button type="submit" aria-label="Send message" disabled={!input.trim()}><Send size={16} /></button></form><small className="coach-disclaimer">Demo replies only. Connect a secure AI service for personalized coaching.</small></section><aside className="coach-aside"><div className="panel coach-suggestions"><span className="eyebrow">A FEW PLACES TO START</span><h3>What can I help with?</h3>{[{ icon: <Lightbulb size={17} />, title: 'Explain a tricky idea', detail: 'Let’s make it click', prompt: 'Can you explain conditional statements?' }, { icon: <Target size={17} />, title: 'Make a study plan', detail: 'One small step at a time', prompt: 'Help me make a study plan.' }, { icon: <Sparkles size={17} />, title: 'Find my next step', detail: 'A thoughtful recommendation', prompt: 'What should I learn next?' }].map((item) => <button className="suggestion-card" key={item.title} onClick={() => setInput(item.prompt)}><span>{item.icon}</span><span><b>{item.title}</b><small>{item.detail}</small></span><ChevronRight size={15} /></button>)}</div><div className="panel coach-context"><span className="eyebrow">LEARNING RIGHT NOW</span><div><span className="context-course-icon">🐍</span><span><b>Python Fundamentals</b><small>Level 4 · Conditional statements</small></span></div><Link to="/lesson/python-4" className="text-link">Back to lesson <ArrowRight size={14} /></Link></div></aside></div></div>
+
+  return 'I work locally, without an external AI service, so my replies are focused on study planning, your available course and quiz data, and a few common programming concepts. Tell me the lesson or concept you are studying and what part is confusing, or ask "What should I study next?"'
 }
 
 function AdminDashboard() {
@@ -833,6 +1283,7 @@ function AdminDashboard() {
   const [editingCourseId, setEditingCourseId] = useState('')
   const [lessonCourseId, setLessonCourseId] = useState('')
   const [quizLessonId, setQuizLessonId] = useState('')
+  const [quizQuestionCount, setQuizQuestionCount] = useState(3)
 
   useEffect(() => {
     let active = true
@@ -923,7 +1374,7 @@ function AdminDashboard() {
     const form = new FormData(event.currentTarget)
     try {
       const options = ['a', 'b', 'c', 'd']
-      const questions = [0, 1, 2].map((index) => ({
+      const questions = Array.from({ length: quizQuestionCount }, (_, index) => ({
         prompt: String(form.get(`question-${index}`) ?? '').trim(),
         options: options.map((id) => ({ id, text: String(form.get(`option-${index}-${id}`) ?? '').trim() })),
         answer: String(form.get(`answer-${index}`) ?? ''),
@@ -936,10 +1387,14 @@ function AdminDashboard() {
         questions,
       })
       setQuizLessonId('')
+      setQuizQuestionCount(3)
       setNotice('Quiz published. Enrolled students can now take it in this lesson.')
       setRefreshKey((key) => key + 1)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create the quiz.')
+      const detail = cause instanceof Error ? cause.message : 'Could not create the quiz.'
+      setError(/PGRST202|create_admin_quiz|function .* does not exist/i.test(detail)
+        ? `${detail} Apply Supabase migration 202610100002_admin_quiz_authoring.sql, then retry.`
+        : detail)
     } finally {
       setBusy(false)
     }
@@ -992,19 +1447,19 @@ function AdminDashboard() {
   const selectedCourse = overview.courses.find((course) => course.id === lessonCourseId)
   const editingCourse = overview.courses.find((course) => course.id === editingCourseId)
   const selectedQuizLesson = overview.lessonOptions.find((lesson) => lesson.id === quizLessonId)
-  const quizQuestionSlots = [0, 1, 2]
+  const quizQuestionSlots = Array.from({ length: quizQuestionCount }, (_, index) => index)
   const quizOptionIds = ['a', 'b', 'c', 'd']
 
   return <div className="page-stack admin-page">
     <div className="admin-live-note"><ShieldCheck size={17} /><span><b>Verified administrator workspace</b> — figures and course actions are saved in your Supabase project.</span></div>
-    <PageTitle kicker="YOUR LEARNING COMMUNITY" title="Admin dashboard" subtitle="Manage your published paths and see activity from enrolled learners." action={<button className="button button-primary button-small" onClick={() => { setError(''); setNotice(''); setEditingCourseId(''); setCourseFormOpen((open) => !open) }}><Plus size={15} /> {courseFormOpen ? 'Close course form' : 'Create course'}</button>} />
+    <PageTitle kicker="YOUR TEACHING WORKSPACE" title="Teacher dashboard" subtitle="Manage your published paths and see activity from enrolled learners." action={<button className="button button-primary button-small" onClick={() => { setError(''); setNotice(''); setEditingCourseId(''); setCourseFormOpen((open) => !open) }}><Plus size={15} /> {courseFormOpen ? 'Close course form' : 'Create course'}</button>} />
     {error && <div className="inline-notice error" role="alert">{error}</div>}
     {notice && <div className="inline-notice success" role="status">{notice}</div>}
     {!overview.adminAccessRequestsConfigured && <div className="inline-notice admin-migration-notice" role="status"><ShieldCheck size={16} /><span><b>Admin access approvals need setup.</b> The admin dashboard data is available, but request approvals are disabled until Supabase migration <code>202610100003_admin_access_requests.sql</code> is run in SQL Editor.</span></div>}
     {overview.adminAccessRequests.length > 0 && <section className="panel admin-requests-panel"><div className="panel-head"><div><span className="eyebrow">ACCOUNT APPROVAL</span><h2>Admin access requests</h2></div><span className="soft-count">{overview.adminAccessRequests.length} pending</span></div><div className="admin-request-list">{overview.adminAccessRequests.map((request) => <div className="admin-request-row" key={request.userId}><span className="entry-page-icon admin-icon"><Users size={17} /></span><span className="admin-request-person"><b>{request.displayName}</b><small>Requested {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(request.requestedAt))}</small></span><div className="admin-row-actions"><button className="button button-outline button-small" disabled={busy} onClick={() => void handleAdminAccessReview(request.userId, false)}>Reject</button><button className="button button-primary button-small" disabled={busy} onClick={() => void handleAdminAccessReview(request.userId, true)}>Approve admin</button></div></div>)}</div><p className="admin-request-help">Approving grants this account administrator privileges across the learning workspace.</p></section>}
     {courseFormOpen && <section className="panel admin-editor-panel"><div className="panel-head"><div><span className="eyebrow">{editingCourse ? 'UPDATE LEARNING PATH' : 'BUILD A NEW LEARNING PATH'}</span><h2>{editingCourse ? `Edit ${editingCourse.title}` : 'Create course'}</h2></div></div><form className="admin-form-grid" key={editingCourse?.id ?? 'new-course'} onSubmit={(event) => void handleSaveCourse(event)}><label>Course title<input required name="title" maxLength={100} defaultValue={editingCourse?.title ?? ''} placeholder="e.g. Introduction to design" /></label><label>Category<select required name="categoryId" defaultValue={editingCourse?.categoryId ?? ''}><option value="" disabled>Select a category</option>{overview.categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label>Description<textarea required name="description" maxLength={1000} rows={3} defaultValue={editingCourse?.description ?? ''} placeholder="What will learners be able to do?" /></label><label>Difficulty<select name="difficulty" defaultValue={editingCourse?.difficulty ?? 'beginner'}><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></label><label>Estimated duration (minutes)<input required name="durationMinutes" type="number" min={1} max={10000} defaultValue={editingCourse?.durationMinutes ?? 60} /></label><button className="button button-primary button-small" type="submit" disabled={busy || overview.categories.length === 0}>{busy ? 'Saving…' : editingCourse ? 'Save changes' : 'Save draft course'}</button>{overview.categories.length === 0 && <small>Add a category in Supabase before creating a course.</small>}</form></section>}
     {lessonCourseId && <section className="panel admin-editor-panel"><div className="panel-head"><div><span className="eyebrow">ADD LEARNING CONTENT</span><h2>New lesson{selectedCourse ? ` · ${selectedCourse.title}` : ''}</h2></div><button className="text-button" onClick={() => setLessonCourseId('')}>Close</button></div><form className="admin-form-grid" onSubmit={(event) => void handleCreateLesson(event)}><label>Course<select required name="courseId" value={lessonCourseId} onChange={(event) => setLessonCourseId(event.target.value)}>{!selectedCourse && <option value={lessonCourseId}>New draft course</option>}{overview.courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label><label>Lesson title<input required name="title" maxLength={100} placeholder="e.g. Getting started" /></label><label>Lesson description and notes<textarea required name="description" maxLength={3000} rows={4} placeholder="Write the lesson notes learners will see." /></label><label>Estimated duration (minutes)<input required name="durationMinutes" type="number" min={1} max={1000} defaultValue={10} /></label><button className="button button-primary button-small" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save lesson'}</button></form></section>}
-    {quizLessonId && <section className="panel admin-editor-panel"><div className="panel-head"><div><span className="eyebrow">ASSESS A LESSON</span><h2>Create a quiz{selectedQuizLesson ? ` · ${selectedQuizLesson.title}` : ''}</h2></div><button className="text-button" onClick={() => setQuizLessonId('')}>Close</button></div><form className="admin-form-grid" onSubmit={(event) => void handleCreateQuiz(event)}><label>Lesson<select required name="lessonId" value={quizLessonId} onChange={(event) => setQuizLessonId(event.target.value)}>{overview.lessonOptions.map((lesson) => <option key={lesson.id} value={lesson.id}>{overview.courses.find((course) => course.id === lesson.courseId)?.title} · {lesson.title}</option>)}</select></label><label>Quiz title<input required name="title" maxLength={100} placeholder="e.g. Lesson 1 knowledge check" /></label><label>Passing score (%)<input required name="passingPercentage" type="number" min={1} max={100} defaultValue={70} /></label>{quizQuestionSlots.map((index) => <fieldset className="quiz-author-question" key={index}><legend>Question {index + 1}</legend><label>Question<input required name={`question-${index}`} maxLength={500} placeholder="Write a question" /></label><div className="quiz-author-options"><span>Answer choices · select the correct answer</span>{quizOptionIds.map((optionId) => <label key={optionId}><input required name={`answer-${index}`} type="radio" value={optionId} /> <input required name={`option-${index}-${optionId}`} maxLength={200} placeholder={`Choice ${optionId.toUpperCase()}`} /></label>)}</div><label>Explanation<textarea name={`explanation-${index}`} maxLength={500} rows={2} placeholder="Explain why the answer is correct" /></label></fieldset>)}<button className="button button-primary button-small" type="submit" disabled={busy || overview.lessonOptions.length === 0}>{busy ? 'Publishing…' : 'Publish quiz'}</button></form></section>}
+    {quizLessonId && <section className="panel admin-editor-panel"><div className="panel-head"><div><span className="eyebrow">ASSESS A LESSON</span><h2>Create a quiz{selectedQuizLesson ? ` · ${selectedQuizLesson.title}` : ''}</h2></div><button className="text-button" onClick={() => { setQuizLessonId(''); setQuizQuestionCount(3) }}>Close</button></div><form className="admin-form-grid" onSubmit={(event) => void handleCreateQuiz(event)}><label>Lesson<select required name="lessonId" value={quizLessonId} onChange={(event) => setQuizLessonId(event.target.value)}>{overview.lessonOptions.map((lesson) => <option key={lesson.id} value={lesson.id}>{overview.courses.find((course) => course.id === lesson.courseId)?.title} · {lesson.title}</option>)}</select></label><label>Quiz title<input required name="title" maxLength={100} placeholder="e.g. Lesson 1 knowledge check" /></label><label>Passing score (%)<input required name="passingPercentage" type="number" min={1} max={100} defaultValue={70} /></label><label>Number of questions<input required type="number" min={1} max={20} value={quizQuestionCount} onChange={(event) => setQuizQuestionCount(Math.max(1, Math.min(20, Number(event.target.value) || 1)))} /><small>Create between 1 and 20 questions for this lesson.</small></label>{quizQuestionSlots.map((index) => <fieldset className="quiz-author-question" key={index}><legend>Question {index + 1}</legend><label>Question<input required name={`question-${index}`} maxLength={500} placeholder="Write a question" /></label><div className="quiz-author-options"><span>Answer choices · select the correct answer</span>{quizOptionIds.map((optionId) => <label key={optionId}><input required name={`answer-${index}`} type="radio" value={optionId} /> <input required name={`option-${index}-${optionId}`} maxLength={200} placeholder={`Choice ${optionId.toUpperCase()}`} /></label>)}</div><label>Explanation<textarea name={`explanation-${index}`} maxLength={500} rows={2} placeholder="Explain why the answer is correct" /></label></fieldset>)}<button className="button button-primary button-small" type="submit" disabled={busy || overview.lessonOptions.length === 0}>{busy ? 'Publishing…' : 'Publish quiz'}</button></form></section>}
     <div className="metric-grid admin-metrics">
       <MetricCard icon={<Users size={18} />} label="Registered students" value={String(overview.students)} detail="Student accounts" color="violet" />
       <MetricCard icon={<BookOpen size={18} />} label="Published courses" value={String(overview.publishedCourses)} detail={`${overview.courses.length} total course drafts and paths`} color="blue" />
@@ -1019,7 +1474,7 @@ function AdminDashboard() {
     {!overview.assignmentsConfigured && <div className="inline-notice admin-migration-notice" role="status">Assignments and grading require Supabase migration <code>202610100004_assignments_reviews_course_editing.sql</code>.</div>}
     {overview.assignmentsConfigured && <AdminAssignmentManager courses={overview.courses} assignments={overview.assignments} disabled={busy} onSaved={() => setRefreshKey((key) => key + 1)} />}
     {overview.courseEditingConfigured && <AdminCourseReviews reviews={overview.courseReviews} />}
-    <section className="panel admin-course-panel"><div className="panel-head"><div><span className="eyebrow">YOUR LEARNING PATHS</span><h2>Courses at a glance</h2></div><button className="text-button" onClick={() => setRefreshKey((key) => key + 1)}>Refresh <ArrowRight size={14} /></button></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Course</th><th>Category</th><th>Students</th><th>Lessons</th><th>Quizzes</th><th>Completion</th><th>Status</th><th>Actions</th></tr></thead><tbody>{overview.courses.map((course) => <tr key={course.id}><td><b>{course.title}</b></td><td>{course.category}</td><td>{course.enrollments}</td><td>{course.lessons}</td><td>{course.quizzes}</td><td><span className="table-progress"><i style={{ width: `${course.completion}%` }} /></span> {course.completion}%</td><td><span className={`status-chip ${course.status !== 'published' ? 'status-draft' : ''}`}><i />{course.status}</span></td><td><div className="admin-row-actions"><button className="text-button" onClick={() => { setEditingCourseId(course.id); setCourseFormOpen(true); setError(''); setNotice('') }}>Edit</button><button className="text-button" onClick={() => setLessonCourseId(course.id)}>Add lesson</button><button className="text-button" disabled={busy || !overview.lessonOptions.some((lesson) => lesson.courseId === course.id)} title={!overview.lessonOptions.some((lesson) => lesson.courseId === course.id) ? 'Add a lesson without a quiz first' : ''} onClick={() => { setError(''); setQuizLessonId(overview.lessonOptions.find((lesson) => lesson.courseId === course.id)?.id ?? '') }}>Add quiz</button><button className="text-button" disabled={busy || (course.status !== 'published' && course.lessons === 0)} title={course.status !== 'published' && course.lessons === 0 ? 'Add a lesson before publishing' : ''} onClick={() => void changePublication(course)}>{course.status === 'published' ? 'Unpublish' : 'Publish'}</button></div></td></tr>)}</tbody></table></div>{overview.courses.length === 0 && <div className="empty-state"><BookOpen size={23} /><h3>No courses yet</h3><p>Create a course to start building your learning catalog.</p></div>}</section>
+    <section className="panel admin-course-panel"><div className="panel-head"><div><span className="eyebrow">YOUR LEARNING PATHS</span><h2>Courses at a glance</h2></div><button className="text-button" onClick={() => setRefreshKey((key) => key + 1)}>Refresh <ArrowRight size={14} /></button></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Course</th><th>Category</th><th>Students</th><th>Lessons</th><th>Quizzes</th><th>Completion</th><th>Status</th><th>Actions</th></tr></thead><tbody>{overview.courses.map((course) => <tr key={course.id}><td><b>{course.title}</b></td><td>{course.category}</td><td>{course.enrollments}</td><td>{course.lessons}</td><td>{course.quizzes}</td><td><span className="table-progress"><i style={{ width: `${course.completion}%` }} /></span> {course.completion}%</td><td><span className={`status-chip ${course.status !== 'published' ? 'status-draft' : ''}`}><i />{course.status}</span></td><td><div className="admin-row-actions"><button className="text-button" onClick={() => { setEditingCourseId(course.id); setCourseFormOpen(true); setError(''); setNotice('') }}>Edit</button><button className="text-button" onClick={() => setLessonCourseId(course.id)}>Add lesson</button><button className="text-button" disabled={busy || !overview.lessonOptions.some((lesson) => lesson.courseId === course.id)} title={!overview.lessonOptions.some((lesson) => lesson.courseId === course.id) ? 'Add a lesson without a quiz first' : ''} onClick={() => { setError(''); setQuizQuestionCount(3); setQuizLessonId(overview.lessonOptions.find((lesson) => lesson.courseId === course.id)?.id ?? '') }}>Add quiz</button><button className="text-button" disabled={busy || (course.status !== 'published' && course.lessons === 0)} title={course.status !== 'published' && course.lessons === 0 ? 'Add a lesson before publishing' : ''} onClick={() => void changePublication(course)}>{course.status === 'published' ? 'Unpublish' : 'Publish'}</button></div></td></tr>)}</tbody></table></div>{overview.courses.length === 0 && <div className="empty-state"><BookOpen size={23} /><h3>No courses yet</h3><p>Create a course to start building your learning catalog.</p></div>}</section>
   </div>
 }
 

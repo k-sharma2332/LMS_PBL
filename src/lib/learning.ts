@@ -144,6 +144,11 @@ export type LessonDetails = LessonRecord & {
   quizzes: { id: string; title: string; passing_percentage: number } | null
 }
 
+export type CourseRecommendation = CourseRecord & {
+  recommendationScore: number
+  recommendationReason: string
+}
+
 export type QuizDetails = {
   id: string
   title: string
@@ -165,7 +170,142 @@ export type StudentDashboardData = {
   continueCourse: CourseRecord | null
   continueLesson: LessonRecord | null
   continueCourseProgress: number
-  recommendedCourses: CourseRecord[]
+  recommendedCourses: CourseRecommendation[]
+}
+
+export type LeaderboardEntry = {
+  position: number
+  displayName: string
+  avatarUrl: string | null
+  totalXp: number
+  badgeKeys: string[]
+  isCurrentUser: boolean
+}
+
+export type DailyQuest = {
+  key: 'complete_lesson' | 'pass_quiz' | 'revise_topic' | 'complete_levels'
+  title: string
+  description: string
+  targetCount: number
+  currentCount: number
+  xpReward: number
+  claimed: boolean
+}
+
+export type Achievement = {
+  key: string
+  title: string
+  description: string
+  category: string
+  earnedAt: string | null
+}
+
+export type StudentLearningInsights = {
+  completedLessons: number
+  totalLessons: number
+  averageQuizScore: number | null
+  topicPerformance: { topic: string; score: number; passingPercentage: number; isWeak: boolean; lesson: LessonRecord; quizId: string; course: CourseRecord; reason: string }[]
+  recommendedLessons: { lesson: LessonRecord; course: CourseRecord; quizId: string | null; reason: string }[]
+  activeCourses: CourseRecord[]
+  recommendedCourses: CourseRecommendation[]
+}
+
+const recommendationStopWords = new Set(['about', 'after', 'also', 'and', 'are', 'build', 'course', 'from', 'into', 'learn', 'learning', 'with', 'your', 'the', 'for', 'this', 'that', 'you'])
+
+function courseTerms(course: CourseRecord): Map<string, number> {
+  const terms = new Map<string, number>()
+  const addTerms = (text: string, weight: number) => {
+    for (const token of text.toLocaleLowerCase().match(/[a-z0-9+#.]+/g) ?? []) {
+      const term = token.replace(/^\.+|\.+$/g, '')
+      if (term.length < 2 || recommendationStopWords.has(term)) continue
+      terms.set(term, (terms.get(term) ?? 0) + weight)
+    }
+  }
+  addTerms(course.title, 3)
+  addTerms(course.category, 3)
+  addTerms(course.description, 1)
+  addTerms(course.difficulty, 1)
+  return terms
+}
+
+function rankCourseRecommendations(
+  catalog: CourseRecord[],
+  enrolledCourses: CourseRecord[],
+  focusTopics: string[] = [],
+  averageQuizScore: number | null = null,
+): CourseRecommendation[] {
+  const enrolledIds = new Set(enrolledCourses.map((course) => course.id))
+  const candidates = catalog.filter((course) => !enrolledIds.has(course.id))
+  if (!candidates.length) return []
+
+  if (!enrolledCourses.length) {
+    return candidates
+      .sort((left, right) => {
+        const difficultyOrder = { beginner: 0, intermediate: 1, advanced: 2 }
+        return difficultyOrder[left.difficulty] - difficultyOrder[right.difficulty] || left.title.localeCompare(right.title)
+      })
+      .slice(0, 6)
+      .map((course) => ({
+        ...course,
+        recommendationScore: 0,
+        recommendationReason: 'A beginner-friendly starter pick. Recommendations become more personal as you learn.',
+      }))
+  }
+
+  const allCourses = [...new Map([...enrolledCourses, ...candidates].map((course) => [course.id, course])).values()]
+  const documents = allCourses.map((course) => courseTerms(course))
+  const documentFrequency = new Map<string, number>()
+  for (const document of documents) {
+    for (const term of document.keys()) documentFrequency.set(term, (documentFrequency.get(term) ?? 0) + 1)
+  }
+  const idf = (term: string) => Math.log(1 + documents.length / (1 + (documentFrequency.get(term) ?? 0)))
+  const vectors = new Map(allCourses.map((course, index) => {
+    const terms = documents[index]
+    const total = [...terms.values()].reduce((sum, count) => sum + count, 0) || 1
+    return [course.id, new Map([...terms].map(([term, count]) => [term, count / total * idf(term)]))]
+  }))
+  const profile = new Map<string, number>()
+  for (const course of enrolledCourses) {
+    for (const [term, weight] of vectors.get(course.id) ?? []) {
+      profile.set(term, (profile.get(term) ?? 0) + weight)
+    }
+  }
+  for (const topic of focusTopics) {
+    for (const term of topic.toLocaleLowerCase().match(/[a-z0-9+#.]+/g) ?? []) {
+      if (term.length < 2 || recommendationStopWords.has(term)) continue
+      profile.set(term, (profile.get(term) ?? 0) + idf(term) * 2)
+    }
+  }
+
+  const profileMagnitude = Math.sqrt([...profile.values()].reduce((sum, weight) => sum + weight * weight, 0)) || 1
+  const difficultyOrder = { beginner: 0, intermediate: 1, advanced: 2 }
+  const learnerLevel = enrolledCourses.reduce((sum, course) => sum + difficultyOrder[course.difficulty], 0) / enrolledCourses.length
+  const targetLevel = Math.min(2, learnerLevel + (averageQuizScore !== null && averageQuizScore >= 80 ? 0.5 : 0))
+  const strongestCourse = enrolledCourses[0]
+
+  return candidates.map((course) => {
+    const vector = vectors.get(course.id) ?? new Map<string, number>()
+    const magnitude = Math.sqrt([...vector.values()].reduce((sum, weight) => sum + weight * weight, 0)) || 1
+    const similarity = [...vector].reduce((sum, [term, weight]) => sum + weight * (profile.get(term) ?? 0), 0) / (magnitude * profileMagnitude)
+    const levelDistance = Math.abs(difficultyOrder[course.difficulty] - targetLevel)
+    const difficultyMatch = Math.max(0, 1 - levelDistance / 2)
+    const recommendationScore = Math.round(Math.min(1, similarity * 0.85 + difficultyMatch * 0.15) * 100)
+    const overlaps = [...vector.keys()]
+      .filter((term) => (profile.get(term) ?? 0) > 0 && !recommendationStopWords.has(term))
+      .sort((left, right) => (profile.get(right) ?? 0) - (profile.get(left) ?? 0))
+      .slice(0, 2)
+    const sameCategory = enrolledCourses.some((enrolled) => enrolled.category.toLocaleLowerCase() === course.category.toLocaleLowerCase())
+    const recommendationReason = focusTopics.some((topic) => overlaps.some((term) => topic.toLocaleLowerCase().includes(term)))
+      ? 'Matches topics from quizzes you can practise further.'
+      : sameCategory
+        ? `Related to the ${course.category} courses you are studying.`
+        : overlaps.length
+          ? `Matches your learning interests: ${overlaps.join(', ')}.`
+          : strongestCourse && course.difficulty === strongestCourse.difficulty
+            ? `A similar difficulty level to ${strongestCourse.title}.`
+            : 'A suggested next step based on your course history.'
+    return { ...course, recommendationScore, recommendationReason }
+  }).sort((left, right) => right.recommendationScore - left.recommendationScore || left.title.localeCompare(right.title)).slice(0, 6)
 }
 
 export type StudentAnalyticsData = {
@@ -230,6 +370,312 @@ export async function loadPublishedCourses(): Promise<CourseRecord[]> {
     durationMinutes: course.estimated_duration_minutes,
     instructor: course.instructor_name,
   }))
+}
+
+export async function loadStudentCourses(userId: string, includeCompleted = true): Promise<CourseRecord[]> {
+  let query = getSupabaseClient()
+    .from('enrollments')
+    .select('courses!inner(id, slug, title, description, difficulty, estimated_duration_minutes, instructor_name, categories(name))')
+    .eq('student_id', userId)
+  query = includeCompleted ? query.neq('status', 'withdrawn') : query.eq('status', 'active')
+  const { data, error } = await query
+    .order('enrolled_at', { ascending: false })
+  if (error) throw error
+
+  return (data ?? []).flatMap(({ courses }) => {
+    const course = firstRelation(courses)
+    if (!course) return []
+    return [{
+      id: course.id,
+      slug: course.slug,
+      title: course.title,
+      description: course.description,
+      category: firstRelation(course.categories)?.name ?? 'Skills',
+      difficulty: course.difficulty,
+      durationMinutes: course.estimated_duration_minutes,
+      instructor: course.instructor_name,
+    }]
+  })
+}
+
+export async function loadStudentLeaderboard(period: 'weekly' | 'all_time' | 'course', courseId: string | null): Promise<LeaderboardEntry[]> {
+  const { data, error } = await getSupabaseClient().rpc('get_student_leaderboard', {
+    p_period: period,
+    p_course_id: courseId,
+  })
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error('The leaderboard returned an invalid response.')
+  return data.map((entry: unknown) => {
+    if (
+      typeof entry !== 'object' || entry === null ||
+      !('rank_position' in entry) || !('display_name' in entry) || !('avatar_url' in entry) ||
+      !('total_xp' in entry) || !('badge_keys' in entry) || !('is_current_user' in entry) ||
+      typeof entry.display_name !== 'string' ||
+      (entry.avatar_url !== null && typeof entry.avatar_url !== 'string') ||
+      !Array.isArray(entry.badge_keys) ||
+      !entry.badge_keys.every((badge: unknown) => typeof badge === 'string') ||
+      typeof entry.is_current_user !== 'boolean'
+    ) {
+      throw new Error('The leaderboard returned an invalid student record.')
+    }
+    const position = Number(entry.rank_position)
+    const totalXp = Number(entry.total_xp)
+    if (!Number.isFinite(position) || !Number.isFinite(totalXp)) {
+      throw new Error('The leaderboard returned an invalid student score.')
+    }
+    return {
+      position,
+      displayName: entry.display_name,
+      avatarUrl: entry.avatar_url,
+      totalXp,
+      badgeKeys: entry.badge_keys,
+      isCurrentUser: entry.is_current_user,
+    }
+  })
+}
+
+export async function loadLeaderboardOptIn(userId: string): Promise<boolean> {
+  const { data, error } = await getSupabaseClient().from('profiles')
+    .select('leaderboard_opt_in')
+    .eq('id', userId)
+    .single()
+  if (error) throw error
+  return data.leaderboard_opt_in
+}
+
+export async function setLeaderboardOptIn(userId: string, optedIn: boolean): Promise<void> {
+  const { error } = await getSupabaseClient().from('profiles')
+    .update({ leaderboard_opt_in: optedIn })
+    .eq('id', userId)
+  if (error) throw error
+}
+
+export async function loadStudentAchievements(): Promise<Achievement[]> {
+  const { data, error } = await getSupabaseClient().rpc('get_student_achievements')
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error('Achievements returned an invalid response.')
+  return data.map((row: unknown) => {
+    if (
+      typeof row !== 'object' || row === null ||
+      !('achievement_key' in row) || !('title' in row) ||
+      !('description' in row) || !('category' in row) || !('earned_at' in row) ||
+      typeof row.achievement_key !== 'string' || typeof row.title !== 'string' ||
+      typeof row.description !== 'string' || typeof row.category !== 'string' ||
+      (row.earned_at !== null && typeof row.earned_at !== 'string')
+    ) throw new Error('Achievements returned an invalid badge.')
+    return {
+      key: row.achievement_key,
+      title: row.title,
+      description: row.description,
+      category: row.category,
+      earnedAt: row.earned_at,
+    }
+  })
+}
+
+export async function loadDailyQuests(): Promise<DailyQuest[]> {
+  const { data, error } = await getSupabaseClient().rpc('get_daily_quests')
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error('Daily quests returned an invalid response.')
+  return data.map((row: unknown) => {
+    if (
+      typeof row !== 'object' || row === null ||
+      !('quest_key' in row) || !('title' in row) || !('description' in row) ||
+      !('target_count' in row) || !('current_count' in row) ||
+      !('xp_reward' in row) || !('claimed' in row)
+    ) throw new Error('Daily quests returned an invalid quest.')
+    const key = row.quest_key
+    if (
+      typeof key !== 'string' ||
+      !['complete_lesson', 'pass_quiz', 'revise_topic', 'complete_levels'].includes(key) ||
+      typeof row.title !== 'string' || typeof row.description !== 'string' ||
+      typeof row.claimed !== 'boolean'
+    ) throw new Error('Daily quests returned an invalid quest.')
+    const targetCount = Number(row.target_count)
+    const currentCount = Number(row.current_count)
+    const xpReward = Number(row.xp_reward)
+    if (![targetCount, currentCount, xpReward].every(Number.isFinite)) {
+      throw new Error('Daily quests returned invalid progress.')
+    }
+    return { key: key as DailyQuest['key'], title: row.title, description: row.description, targetCount, currentCount, xpReward, claimed: row.claimed }
+  })
+}
+
+export async function claimDailyQuest(questKey: DailyQuest['key']): Promise<number> {
+  const { data, error } = await getSupabaseClient().rpc('claim_daily_quest', { p_quest_key: questKey })
+  if (error) throw error
+  const reward = Number(data)
+  if (!Number.isFinite(reward) || reward <= 0) throw new Error('The quest service returned an invalid reward.')
+  return reward
+}
+
+export async function loadStudentLearningInsights(userId: string): Promise<StudentLearningInsights> {
+  const supabase = getSupabaseClient()
+  const { data: enrollmentData, error: enrollmentError } = await supabase.from('enrollments')
+    .select('course_id')
+    .eq('student_id', userId)
+    .eq('status', 'active')
+  if (enrollmentError) throw enrollmentError
+  const courseIds = [...new Set((enrollmentData ?? []).map((item) => item.course_id))]
+  if (!courseIds.length) {
+    const { data: catalog, error: catalogError } = await supabase.from('courses')
+      .select('id, slug, title, description, difficulty, estimated_duration_minutes, instructor_name, categories(name)')
+      .eq('publication_status', 'published')
+      .order('title')
+    if (catalogError) throw catalogError
+    const catalogCourses: CourseRecord[] = (catalog ?? []).map((course) => ({
+      id: course.id,
+      slug: course.slug,
+      title: course.title,
+      description: course.description,
+      category: firstRelation(course.categories)?.name ?? 'Skills',
+      difficulty: course.difficulty,
+      durationMinutes: course.estimated_duration_minutes,
+      instructor: course.instructor_name,
+    }))
+    return {
+      completedLessons: 0,
+      totalLessons: 0,
+      averageQuizScore: null,
+      topicPerformance: [],
+      recommendedLessons: [],
+      activeCourses: [],
+      recommendedCourses: rankCourseRecommendations(catalogCourses, []),
+    }
+  }
+
+  const [coursesResult, lessonsResult, progressResult, catalogResult] = await Promise.all([
+    supabase.from('courses')
+      .select('id, slug, title, description, difficulty, estimated_duration_minutes, instructor_name, categories(name)')
+      .in('id', courseIds)
+      .eq('publication_status', 'published'),
+    supabase.from('lessons')
+      .select('id, course_id, title, description, level_order, estimated_duration_minutes, quizzes(id, title, passing_percentage, published)')
+      .in('course_id', courseIds)
+      .eq('publication_status', 'published')
+      .order('level_order'),
+    supabase.from('lesson_progress')
+      .select('lesson_id, status')
+      .eq('student_id', userId),
+    supabase.from('courses')
+      .select('id, slug, title, description, difficulty, estimated_duration_minutes, instructor_name, categories(name)')
+      .eq('publication_status', 'published')
+      .order('title'),
+  ])
+  for (const result of [coursesResult, lessonsResult, progressResult, catalogResult]) {
+    if (result.error) throw result.error
+  }
+
+  const lessons = (lessonsResult.data ?? []).map((lesson) => ({
+    ...lesson,
+    quiz: firstRelation(lesson.quizzes),
+  }))
+  const lessonIds = lessons.map((lesson) => lesson.id)
+  const quizIds = lessons.flatMap((lesson) => lesson.quiz?.published ? [lesson.quiz.id] : [])
+  const attemptResult = await (quizIds.length
+      ? supabase.from('quiz_attempts')
+        .select('quiz_id, percentage, passed, submitted_at')
+        .eq('student_id', userId)
+        .in('quiz_id', quizIds)
+        .not('submitted_at', 'is', null)
+        .order('submitted_at', { ascending: false })
+      : Promise.resolve({ data: [], error: null }))
+  if (attemptResult.error) throw attemptResult.error
+
+  const courses: CourseRecord[] = (coursesResult.data ?? []).map((course) => ({
+    id: course.id,
+    slug: course.slug,
+    title: course.title,
+    description: course.description,
+    category: firstRelation(course.categories)?.name ?? 'Skills',
+    difficulty: course.difficulty,
+    durationMinutes: course.estimated_duration_minutes,
+    instructor: course.instructor_name,
+  }))
+  const courseById = new Map(courses.map((course) => [course.id, course]))
+  const completedIds = new Set((progressResult.data ?? []).filter((item) => item.status === 'completed').map((item) => item.lesson_id))
+  const attempts = attemptResult.data ?? []
+  const attemptsByQuiz = new Map<string, typeof attempts>()
+  for (const attempt of attempts) {
+    const current = attemptsByQuiz.get(attempt.quiz_id) ?? []
+    current.push(attempt)
+    attemptsByQuiz.set(attempt.quiz_id, current)
+  }
+  const scoredTopics = lessons.flatMap((lesson) => {
+    if (!lesson.quiz?.published || !lesson.quiz.passing_percentage) return []
+    const quizAttempts = attemptsByQuiz.get(lesson.quiz.id) ?? []
+    if (!quizAttempts.length) return []
+    const score = Math.round(quizAttempts.reduce((sum, attempt) => sum + Number(attempt.percentage), 0) / quizAttempts.length)
+    const course = courseById.get(lesson.course_id)
+    if (!course) return []
+    return [{
+      topic: lesson.quiz.title,
+      score,
+      lesson: {
+        id: lesson.id,
+        title: lesson.title,
+        description: lesson.description,
+        level_order: lesson.level_order,
+        estimated_duration_minutes: lesson.estimated_duration_minutes,
+      },
+      quizId: lesson.quiz.id,
+      course,
+      reason: score < lesson.quiz.passing_percentage
+        ? `Your average is ${score}%, below this quiz's ${lesson.quiz.passing_percentage}% passing score.`
+        : `You averaged ${score}% on this topic; reviewing it will reinforce what you've learned.`,
+      passingPercentage: lesson.quiz.passing_percentage,
+      isWeak: score < lesson.quiz.passing_percentage,
+    }]
+  }).sort((left, right) => left.score - right.score)
+  const weakTopics = scoredTopics.filter((topic) => topic.isWeak)
+  const nextLesson = lessons.find((lesson) => !completedIds.has(lesson.id))
+  const nextLessonCourse = nextLesson ? courseById.get(nextLesson.course_id) : null
+  const recommendedLessons = [
+    ...weakTopics.map((topic) => ({ lesson: topic.lesson, course: topic.course, quizId: topic.quizId, reason: topic.reason })),
+    ...(nextLesson && nextLessonCourse && !weakTopics.some((topic) => topic.lesson.id === nextLesson.id)
+      ? [{
+        lesson: {
+          id: nextLesson.id,
+          title: nextLesson.title,
+          description: nextLesson.description,
+          level_order: nextLesson.level_order,
+          estimated_duration_minutes: nextLesson.estimated_duration_minutes,
+        },
+        course: nextLessonCourse,
+        quizId: nextLesson.quiz?.published ? nextLesson.quiz.id : null,
+        reason: 'This is the next unfinished lesson in one of your enrolled courses.',
+      }]
+      : []),
+  ].slice(0, 3)
+  const catalogCourses: CourseRecord[] = (catalogResult.data ?? []).map((course) => ({
+      id: course.id,
+      slug: course.slug,
+      title: course.title,
+      description: course.description,
+      category: firstRelation(course.categories)?.name ?? 'Skills',
+      difficulty: course.difficulty,
+      durationMinutes: course.estimated_duration_minutes,
+      instructor: course.instructor_name,
+    }))
+  const averageQuizScore = attempts.length
+    ? Math.round(attempts.reduce((sum, attempt) => sum + Number(attempt.percentage), 0) / attempts.length)
+    : null
+  const recommendedCourses = rankCourseRecommendations(
+    catalogCourses,
+    courses,
+    weakTopics.map((topic) => topic.topic),
+    averageQuizScore,
+  )
+
+  return {
+    completedLessons: lessonIds.filter((id) => completedIds.has(id)).length,
+    totalLessons: lessons.length,
+    averageQuizScore,
+    topicPerformance: scoredTopics.map(({ topic, score, passingPercentage, isWeak, lesson, quizId, course, reason }) => ({ topic, score, passingPercentage, isWeak, lesson, quizId, course, reason })),
+    recommendedLessons,
+    activeCourses: courses,
+    recommendedCourses,
+  }
 }
 
 export async function loadCourseBySlug(slug: string): Promise<CourseRecord | null> {
@@ -368,7 +814,7 @@ export async function setLessonBookmark(lessonId: string, bookmarked: boolean): 
 export async function loadStudentDashboard(userId: string): Promise<StudentDashboardData> {
   const supabase = getSupabaseClient()
   const [enrollmentResult, xpResult, activityResult, attemptResult, catalogResult] = await Promise.all([
-    supabase.from('enrollments').select('course_id').eq('student_id', userId).eq('status', 'active'),
+    supabase.from('enrollments').select('course_id, status').eq('student_id', userId),
     supabase.from('xp_transactions').select('amount').eq('student_id', userId),
     supabase.from('learning_activity').select('occurred_at, activity_type').eq('student_id', userId).order('occurred_at', { ascending: false }),
     supabase.from('quiz_attempts').select('percentage').eq('student_id', userId).not('submitted_at', 'is', null),
@@ -378,21 +824,9 @@ export async function loadStudentDashboard(userId: string): Promise<StudentDashb
     if (result.error) throw result.error
   }
 
-  const courseIds = [...new Set((enrollmentResult.data ?? []).map((item) => item.course_id))]
-  const enrolledCourseIds = new Set(courseIds)
-  const recommendedCourses: CourseRecord[] = (catalogResult.data ?? [])
-    .filter((course) => !enrolledCourseIds.has(course.id))
-    .slice(0, 3)
-    .map((course) => ({
-      id: course.id,
-      slug: course.slug,
-      title: course.title,
-      description: course.description,
-      category: firstRelation(course.categories)?.name ?? 'Skills',
-      difficulty: course.difficulty,
-      durationMinutes: course.estimated_duration_minutes,
-      instructor: course.instructor_name,
-    }))
+  const enrollments = enrollmentResult.data ?? []
+  const courseIds = [...new Set(enrollments.filter((item) => item.status === 'active').map((item) => item.course_id))]
+  const enrolledCourseIds = new Set(enrollments.filter((item) => item.status !== 'withdrawn').map((item) => item.course_id))
   const [courseResult, lessonResult, progressResult] = courseIds.length
     ? await Promise.all([
       supabase.from('courses').select('id, slug, title, description, difficulty, estimated_duration_minutes, instructor_name, categories(name)').in('id', courseIds).eq('publication_status', 'published'),
@@ -434,6 +868,17 @@ export async function loadStudentDashboard(userId: string): Promise<StudentDashb
   const continueCourse = continueLesson
     ? orderedCourses.find((course) => course.id === continueLesson.course_id) ?? null
     : null
+  const catalogCourses: CourseRecord[] = (catalogResult.data ?? [])
+    .map((course) => ({
+      id: course.id,
+      slug: course.slug,
+      title: course.title,
+      description: course.description,
+      category: firstRelation(course.categories)?.name ?? 'Skills',
+      difficulty: course.difficulty,
+      durationMinutes: course.estimated_duration_minutes,
+      instructor: course.instructor_name,
+    }))
   const continueCourseLessons = continueCourse ? lessons.filter((lesson) => lesson.course_id === continueCourse.id) : []
   const continueCourseProgress = continueCourseLessons.length
     ? Math.round(continueCourseLessons.filter((lesson) => completedIds.has(lesson.id)).length / continueCourseLessons.length * 100)
@@ -454,6 +899,13 @@ export async function loadStudentDashboard(userId: string): Promise<StudentDashb
     item.activity_type === 'lesson_completed' && item.occurred_at >= startOfDay.toISOString(),
   ).length
   const attempts = attemptResult.data ?? []
+  const availableCourses = catalogCourses.filter((course) => !enrolledCourseIds.has(course.id))
+  const recommendedCourses = rankCourseRecommendations(
+    availableCourses,
+    courseRecords,
+    [],
+    attempts.length ? Math.round(attempts.reduce((sum, attempt) => sum + Number(attempt.percentage), 0) / attempts.length) : null,
+  )
 
   return {
     currentStreak,
@@ -539,9 +991,6 @@ export async function loadAdminOverview(): Promise<AdminOverview> {
   ])
   const assignmentsConfigured = !assignmentsResult.error
   const courseEditingConfigured = !reviewsResult.error
-  for (const result of [assignmentsResult, reviewsResult]) {
-    if (result.error && result.error.code !== 'PGRST205' && result.error.code !== '42P01') throw result.error
-  }
   for (const result of [assignmentsResult, reviewsResult]) {
     if (result.error && result.error.code !== 'PGRST205' && result.error.code !== '42P01') throw result.error
   }
